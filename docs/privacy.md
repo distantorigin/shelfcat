@@ -14,7 +14,8 @@ Removing a friend cuts them off immediately, including downloads in progress.
 
 - **Your IP address:** Friends can see it, unless you select **Hide my IP address from friends** in **Settings**, select **Save**, and [restart Shelfcat](install.md#start-and-stop-shelfcat). Everything then goes through relays, which is slower. The relay can always see your address.
 - **Your searches:** A friend's computer receives your searches and knows they came from you. Shelfcat doesn't record them, but someone could change their copy so that it does.
-- **Friends of friends:** While **See books from friends of friends** is on, which is the default, your searches also reach the ones who share that way. They can tell which friend passed a search along, but not that you sent it.
+- **Friends of friends:** While **See books from friends of friends, and beyond** is on, which is the default, your searches also reach your friends' friends, if they share that way. They can tell which friend passed a search along, but not that you sent it. Searches don't go further than that.
+- **People beyond your friends:** If you turn on **Share my books with friends of friends, and beyond**, people you don't know can see the titles you share and download the books. They can't tell whose they are, only roughly how many friends away.
 - **What you play:** When you play a friend's book, their computer can see which parts of which files you fetch.
 - **Who has a book:** Search results don't say, but someone determined could work it out.
 - **Friends in common:** All your friends see the same Shelfcat address for you. Two of them comparing notes could tell that they both know you.

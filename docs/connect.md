@@ -96,13 +96,18 @@ Friends can find and download everything that the API key's user can see. To sha
 
 ## Share with friends of friends
 
-Two options in **Settings** control this. Select **Save** after changing either one.
+Books can travel from friend to friend. In **Settings**, you can choose whether to see books from people beyond your own friends, and whether to share yours with them. Select **Save** after changing either one.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **See books from friends of friends** | On | Your searches also reach your friends' friends, if they chose to share that way |
-| **Share my books with friends of friends** | Off | People your friends know can find and download the books you share, even though you never invited them |
+| **See books from friends of friends, and beyond** | On | You can find, browse, and play books from your friends' friends, their friends, and so on, if they chose to share that way |
+| **Share my books with friends of friends, and beyond** | Off | Anyone connected to you through friends, however many steps away, can find and download the books you share, even though you never invited them |
 
-The friend in the middle passes searches and books along, so the people at each end don't learn who the other is. While **See books from friends of friends** is on, your Shelfcat also passes searches and books along for your friends. That uses some of your internet connection, but doesn't share your own books.
+> [!IMPORTANT]
+> You can't see who your books reach. If you'd rather only share with people you invited, leave **Share my books with friends of friends, and beyond** off.
 
-Searches go one step past your friends. Your friends' friends can't pass them on.
+Each friend in between passes books along, so the people at each end don't learn who the other is. While **See books from friends of friends, and beyond** is on, your Shelfcat does this for others too. That uses some of your internet connection, but doesn't share your own books.
+
+- **Distance:** Books travel up to 20 steps. Everyone in between has to be online, with Shelfcat running, for a book to play.
+- **Delay:** Books from far away can take several minutes to show up, or to disappear after someone goes offline.
+- **Versions:** Friends with an older version of Shelfcat only pass along searches, and only one step.

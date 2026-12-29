@@ -47,6 +47,7 @@ type Book struct {
 	Ebook    string `json:",omitempty"` // its format, if there is one
 	Cover    bool   `json:",omitempty"`
 	Added    int64  `json:",omitempty"` // Unix milliseconds
+	Steps    int    `json:",omitempty"` // in lists: how many friends it was passed along by
 }
 
 // key is the same for books we'd call the same.

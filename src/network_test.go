@@ -57,23 +57,26 @@ func TestFriendsOfFriends(t *testing.T) {
 	// searches aren't even sent to them unless they made it.
 	onward := func() bool { return len(middle.friendsOnward(middle.state().Friends[0])) > 0 }
 	eventually(t, "far to say it doesn't share further", 20*time.Second, func() bool { return !onward() })
-	setWide(t, true, me, middle, further)
+	setWide(t, true, me, middle)
 	if got := titles(me); got != "Middle Book" || onward() {
 		t.Errorf("without far's agreement, found %q", got)
 	}
 	if b, err := middle.searchFriend(context.Background(), "far", "book", scopeRelay); len(b) > 0 || err != nil {
 		t.Errorf("asked anyway, far answered %v, %v", b, err)
 	}
-	setWide(t, false, me, middle, further)
+	setWide(t, false, me, middle)
 	setWide(t, true, far)
 	eventually(t, "far to say it shares further", 20*time.Second, onward)
 	if got := titles(me); got != "Far Book, Middle Book" { // though me and middle don't share further
 		t.Fatalf("found %q", got)
 	}
+	// A search itself goes no further than far, but lists do; see
+	// TestBooksFromFarAway.
 	setWide(t, true, further)
-	if got := titles(me); got != "Far Book, Middle Book" { // and never more than one step
-		t.Fatalf("found %q", got)
+	if b, err := middle.searchFriend(context.Background(), "far", "book", scopeRelay); len(b) != 1 || err != nil {
+		t.Errorf("far passed on a search: %v, %v", b, err)
 	}
+	setWide(t, false, further)
 	// Seeing them can be turned off, by me or by whoever passes them along.
 	for _, n := range []*Node{me, middle} {
 		seeWide(false, n)
@@ -525,7 +528,7 @@ func TestStateFile(t *testing.T) {
 	}
 	a, _ := json.Marshal(st)
 	b, _ := json.Marshal(got)
-	if !strings.Contains(string(a), `"Wide":true`) {
+	if !strings.Contains(string(a), `"Far":true`) {
 		t.Error("the setting's name in saved files changed, which would lose people's choice")
 	}
 	if !bytes.Equal(a, b) || !got.Key.Equal(st.Key) {

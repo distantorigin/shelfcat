@@ -47,6 +47,7 @@ In `src/`:
 | `node.go` | `Node`, which ties everything together: startup, pairing, removing friends, who's online |
 | `tunnel.go` | Connections to and from friends, and recovering when one goes dead |
 | `search.go` | Everything friends can ask for, and searching everyone at once |
+| `onward.go` | Lists of books for friends, and passing them along any number of steps |
 | `handles.go` | The stand-ins for book IDs that friends see |
 | `abs.go` | Client for our own Audiobookshelf, the in-memory book index, safe filenames, uploads |
 | `details.go` | One book in full: files, chapters, episodes, covers |
@@ -72,7 +73,7 @@ The first two are also served on the user's Tailscale network, on ports 80 and 1
 | Apps (`apps.go`) | `:13391`, off by default | The local network, with a login |
 | Friends (`search.go`, `node.go`) | Inside the encrypted tunnel only | Friends, identified by their tunnel key, and unused invites, which can only pair |
 
-Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `search`, `books`, `book/{id}`, `book/{id}/cover` and `book/{id}/{file}`.
+Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `search`, `books`, `shared-books`, `book/{id}`, `book/{id}/cover` and `book/{id}/{file}`.
 
 ### Words used in the code
 
@@ -80,7 +81,8 @@ Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `sear
 - **Source:** where a book can be fetched, written `friend/handle`, or `/id` for our own library.
 - **Item:** a book in the combined catalogue, whoever has it.
 - **Place:** how far someone is in a book. The type is `Progress`.
-- **Wide:** to do with friends of friends. `ShareWide` lets them find our books, and is off by default. `NearOnly` turns off seeing theirs and passing things along, which are on by default.
+- **Wide:** to do with friends of friends, and people further away. `ShareWide` lets them find our books, and is off by default. `NearOnly` turns off seeing theirs and passing things along, which are on by default.
+- **Onward:** what a friend lets us pass along, or what we pass along to them. **Steps** are how many friends passed a book along.
 - **Relay:** usually one of Tailscale's servers. In `scopeRelay` and `relayed`, it means a friend passing books along.
 
 ## Rules to keep
@@ -95,6 +97,8 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 - **Look the friend up on every request,** as `serveTunnel` does, so that removing someone works at once.
 - **Don't reveal who has a book.** Results shown to people don't name the friend, and replies to a friend mix our books with ones passed along.
 - **Searches go one step past a friend, never further.** A `scopeRelay` request must not be passed on, must only be answered if `ShareWide` is on, and isn't sent to friends who said it's off (`friendsOnward`).
+- **Lists go up to `maxSteps`, and only with agreement.** Our own books go in `shared-books` only if `ShareWide` is on, and requests for them are checked again every time (`resolve`). Never pass along what's in a friend's `books`, because they may not have agreed to it.
+- **The same books must always give the same list** (`listFor`). Lists go round in circles of friends, and would otherwise never stop changing.
 - **Keep error details to ourselves.** Friends get general messages; details go to `logf`.
 
 ### Keys and logins

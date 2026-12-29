@@ -34,10 +34,10 @@
 <form method="post" action="/tailscale"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="disconnect">Disconnect from Tailscale</button></form>{{end}}
 <h2>Reach and privacy</h2>
 <form method="post" action="/privacy"><input type="hidden" name="token" value="{{$token}}">
-<div class="check"><input type="checkbox" id="seewide" name="seewide" value="1" aria-describedby="seehelp"{{if .SeeWide}} checked{{end}}><label for="seewide">See books from friends of friends</label></div>
-<p id="seehelp">Your searches also reach your friends' friends, if they've chosen to share that way. The friend in the middle passes books along, so neither side learns who the other is. You do the same for your friends, which uses some of your connection. It doesn't share your own books.</p>
-<div class="check"><input type="checkbox" id="sharewide" name="sharewide" value="1" aria-describedby="sharehelp"{{if .ShareWide}} checked{{end}}><label for="sharewide">Share my books with friends of friends</label></div>
-<p id="sharehelp">People your friends know can find and download the books you share, even though you never invited them.</p>
+<div class="check"><input type="checkbox" id="seewide" name="seewide" value="1" aria-describedby="seehelp"{{if .SeeWide}} checked{{end}}><label for="seewide">See books from friends of friends, and beyond</label></div>
+<p id="seehelp">Shows you books from your friends' friends, their friends and so on, if they've chosen to share that way. Each friend in between passes books along, so you don't learn whose they are. You do the same for others, which uses some of your connection. It doesn't share your own books.</p>
+<div class="check"><input type="checkbox" id="sharewide" name="sharewide" value="1" aria-describedby="sharehelp"{{if .ShareWide}} checked{{end}}><label for="sharewide">Share my books with friends of friends, and beyond</label></div>
+<p id="sharehelp">Anyone connected to you through friends, however many steps away, can find and download the books you share. You won't know who they are.</p>
 <div class="check"><input type="checkbox" id="hideip" name="hideip" value="1" aria-describedby="hidehelp"{{if .HideIP}} checked{{end}}><label for="hideip">Hide my IP address from friends</label></div>
 <p id="hidehelp">Sends everything through relays instead of connecting directly. This is much slower, because the free relays limit speed. The relay can still see your address.</p>
 <button>Save</button></form>

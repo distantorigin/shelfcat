@@ -27,12 +27,19 @@ type handles struct {
 	mu       sync.Mutex
 	byFriend map[key.NodePublic]*handleSet
 	own      map[key.NodePublic]ownHandles
+	onward   map[key.NodePublic]onwardHandles
 }
 
 // ownHandles are a friend's handles for every one of our books.
 type ownHandles struct {
 	idx  *index
 	wide bool
+	name map[string]target
+}
+
+// onwardHandles are a friend's handles for every book we can pass along.
+type onwardHandles struct {
+	made string
 	name map[string]target
 }
 
@@ -116,9 +123,33 @@ func (h *handles) lookupOwn(friend key.NodePublic, name string, idx *index, wide
 	return t, ok
 }
 
+// lookupOnward does the same for the lists we pass along.
+func (h *handles) lookupOnward(friend key.NodePublic, name string, lists []onwardList) (target, bool) {
+	made := madeFrom(lists)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	o := h.onward[friend]
+	if o.made != made {
+		o = onwardHandles{made, map[string]target{}}
+		for _, l := range lists {
+			for _, b := range l.books {
+				t := target{via: l.via.Theirs, id: b.ID}
+				o.name[h.name(friend, t)] = t
+			}
+		}
+		if h.onward == nil {
+			h.onward = map[key.NodePublic]onwardHandles{}
+		}
+		h.onward[friend] = o
+	}
+	t, ok := o.name[name]
+	return t, ok
+}
+
 func (h *handles) forget(friend key.NodePublic) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.byFriend, friend)
 	delete(h.own, friend)
+	delete(h.onward, friend)
 }

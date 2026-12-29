@@ -25,9 +25,10 @@ type State struct {
 	PSK    tailcat.PresharedKey // part of our address
 	Region *tailcfg.DERPRegion  `json:",omitempty"` // pinned so our address never changes
 	Server *Server              `json:",omitempty"` // our Audiobookshelf, or nil if not sharing
-	// Friends of friends. By default we see what they share, but don't share
-	// ours with them. ShareWide was once a single setting for both.
-	ShareWide bool       `json:"Wide,omitempty"`
+	// Friends of friends, however far. By default we see what they share, but
+	// don't share ours with them. An earlier setting, saved as Wide, let books
+	// go one step past a friend. That wasn't agreeing to this, so it's ignored.
+	ShareWide bool       `json:"Far,omitempty"`
 	NearOnly  bool       `json:",omitempty"` // don't search them, or pass anything along
 	HideIP    bool       `json:",omitempty"` // only connect through relays
 	Tailnet   bool       `json:",omitempty"` // join a Tailscale network as a machine

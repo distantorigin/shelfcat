@@ -19,8 +19,8 @@ import (
 )
 
 // The catalogue is everyone's books as one library, for Audiobookshelf apps
-// to browse. It holds what our own library and the friends who are online
-// have, with copies of the same book combined.
+// to browse. It holds what our own library, the friends who are online and
+// their friends have, with copies of the same book combined.
 
 // item is one book in the catalogue, however many places have it.
 type item struct {
@@ -40,6 +40,8 @@ type catalog struct {
 
 	mu      sync.Mutex
 	lists   map[string]*friendList
+	onward  map[string]*friendList // what friends let us pass along
+	sent    map[string]sentList    // what we last gave friends
 	view    *view
 	found   map[string]*item // seen in searches but not in the view
 	details map[string]*openItem
@@ -47,7 +49,9 @@ type catalog struct {
 }
 
 type friendList struct {
+	path    string // what we ask for
 	books   []Book
+	keys    []string // of the books, if they may be passed along
 	tag     string
 	due     time.Time
 	loading chan struct{} // closed when the load in progress ends; nil if none
@@ -56,7 +60,8 @@ type friendList struct {
 
 const (
 	listLifetime = 10 * time.Minute
-	maxList      = 50000 // books from one friend
+	wideLifetime = 3 * time.Minute // for lists that take several steps to get here
+	maxList      = 50000           // books from one friend
 	maxListBytes = 48 << 20
 	maxFound     = 5000
 )
@@ -109,7 +114,7 @@ func (c *catalog) newItem(b Book, key string) *item {
 			it.authors = append(it.authors, a)
 		}
 	}
-	it.Book.ID = ""
+	it.Book.ID, it.Book.Steps = "", 0
 	return it
 }
 
@@ -121,6 +126,7 @@ type view struct {
 	byID   map[string]*item
 	mu     sync.Mutex
 	sorted map[string][]*item // the same in other orders, made when needed
+	index  func() *index      // for searching, with positions in items as IDs
 }
 
 // View returns the current catalogue, refreshing lists that are due in the
@@ -131,29 +137,11 @@ func (n *Node) View(ctx context.Context) *view {
 	defer cancel()
 	_, own, _ := n.lib.index(ctx)
 	friends := n.friendsOnline()
-	var wait []chan struct{}
-	c.mu.Lock()
-	for _, f := range friends {
-		l := c.lists[f.Name]
-		if l == nil {
-			l = &friendList{}
-			c.lists[f.Name] = l
-		}
-		if l.loading == nil && time.Now().After(l.due) {
-			l.loading = make(chan struct{})
-			go n.loadList(f.Name, l, l.tag)
-		}
-		if l.loading != nil && l.version == 0 {
-			wait = append(wait, l.loading)
-		}
+	path := booksPath
+	if !n.state().NearOnly {
+		path += "?scope=" + scopeWide
 	}
-	c.mu.Unlock()
-	for _, w := range wait {
-		select {
-		case <-w:
-		case <-ctx.Done():
-		}
-	}
+	n.loadLists(ctx, c.lists, friends, path)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -190,8 +178,24 @@ func (n *Node) View(ctx context.Context) *view {
 	}
 	v.items = slices.Collect(maps.Values(v.byID))
 	slices.SortFunc(v.items, byTitle)
+	v.index = sync.OnceValue(func() *index {
+		books := make([]Book, len(v.items))
+		for i, it := range v.items {
+			books[i] = it.Book
+			books[i].ID = strconv.Itoa(i)
+		}
+		return newIndex(books)
+	})
 	c.view = v
 	return v
+}
+
+func (v *view) search(query string) (out []*item) {
+	for _, b := range v.index().search(query) {
+		i, _ := strconv.Atoi(b.ID)
+		out = append(out, v.items[i])
+	}
+	return out
 }
 
 // merge takes over from an item for the same book that was found earlier.
@@ -210,23 +214,64 @@ func byTitle(a, b *item) int {
 	return cmp.Or(strings.Compare(a.sort, b.sort), strings.Compare(a.ID, b.ID))
 }
 
+// loadLists refreshes friends' lists that are due, in the background. It waits
+// for those it has never had, until ctx ends.
+func (n *Node) loadLists(ctx context.Context, lists map[string]*friendList, friends []*Friend, path string) {
+	c := &n.catalog
+	var wait []chan struct{}
+	c.mu.Lock()
+	for _, f := range friends {
+		l := lists[f.Name]
+		if l == nil || l.path != path {
+			l = &friendList{path: path}
+			lists[f.Name] = l
+		}
+		if l.loading == nil && time.Now().After(l.due) {
+			l.loading = make(chan struct{})
+			go n.loadList(f.Name, l, l.tag)
+		}
+		if l.loading != nil && l.version == 0 {
+			wait = append(wait, l.loading)
+		}
+	}
+	c.mu.Unlock()
+	for _, w := range wait {
+		select {
+		case <-w:
+		case <-ctx.Done():
+		}
+	}
+}
+
 func (n *Node) loadList(name string, l *friendList, tag string) {
 	ctx, cancel := context.WithTimeout(n.ctx, 5*time.Minute)
 	defer cancel()
-	books, newTag, err := n.booksOf(ctx, name, tag)
+	books, newTag, partial, err := n.booksOf(ctx, name, l.path, tag)
+	var keys []string
+	if l.path == sharedPath {
+		for i := range books {
+			keys = append(keys, books[i].key())
+		}
+	}
 	c := &n.catalog
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	close(l.loading)
 	l.loading = nil
 	l.due = time.Now().Add(listLifetime)
+	if l.path != booksPath {
+		l.due = time.Now().Add(wideLifetime)
+	}
 	switch {
 	case errors.Is(err, errNotModified):
 	case err != nil:
 		n.logf("listing %s's books: %v", name, err)
 		l.due = time.Now().Add(retryLoad)
 	default:
-		l.books, l.tag = books, newTag
+		if partial {
+			l.due = time.Now().Add(time.Minute)
+		}
+		l.books, l.keys, l.tag = books, keys, newTag
 		l.version++
 	}
 }
@@ -235,6 +280,8 @@ func (c *catalog) forget(friend string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.lists, friend)
+	delete(c.onward, friend)
+	clear(c.sent)
 	c.view, c.found, c.details = nil, map[string]*item{}, map[string]*openItem{}
 }
 

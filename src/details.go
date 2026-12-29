@@ -2,10 +2,8 @@ package main
 
 import (
 	"cmp"
-	"compress/gzip"
 	"context"
 	"errors"
-	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -301,30 +299,4 @@ func (n *Node) coverFrom(ctx context.Context, name, id string) (c cover, err err
 		return c, errors.New("cover is too big")
 	}
 	return c, nil
-}
-
-// booksOf lists all of a friend's books. If they haven't changed since tag
-// was current, it returns errNotModified.
-func (n *Node) booksOf(ctx context.Context, name, tag string) (books []Book, newTag string, err error) {
-	h := http.Header{}
-	if tag != "" {
-		h.Set("If-None-Match", tag)
-	}
-	res, err := n.ask(ctx, name, booksPath, h)
-	if errors.Is(err, errNotFound) {
-		return nil, "", nil // they aren't sharing anything
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	defer res.Body.Close()
-	z, err := gzip.NewReader(res.Body)
-	if err != nil {
-		return nil, "", fmt.Errorf("list of books: %w", err)
-	}
-	books, err = decodeBooks(io.LimitReader(z, maxListBytes))
-	if err != nil {
-		return nil, "", fmt.Errorf("list of books: %w", err)
-	}
-	return books, shorten(res.Header.Get("ETag"), 100), nil
 }

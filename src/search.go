@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,12 +23,14 @@ import (
 
 const (
 	searchPath = ownPath + "search"
-	booksPath  = ownPath + "books"
+	booksPath  = ownPath + "books"        // with ?scope=wide, also what they can pass along
+	sharedPath = ownPath + "shared-books" // only what may be passed along further
 	bookPath   = ownPath + "book/"
 )
 
 // Searches between friends come in three kinds. With friends of friends, a
-// search goes me -> friend -> their friend, and never further.
+// search goes me -> friend -> their friend, and never further. Books from
+// further away are found in the lists that friends pass along; see onward.go.
 const (
 	scopeOwn    = ""       // your own books
 	scopeWide   = "wide"   // and those of your friends who share further, if you pass searches along
@@ -55,6 +56,7 @@ func (n *Node) friendRoutes() *http.ServeMux {
 	})
 	mux.HandleFunc("GET "+searchPath, n.serveSearch)
 	mux.HandleFunc("GET "+booksPath, n.serveBooks)
+	mux.HandleFunc("GET "+sharedPath, n.serveShared)
 	mux.HandleFunc("GET "+bookPath+"{id}", n.serveBook)
 	mux.HandleFunc("GET "+bookPath+"{id}/cover", n.serveCover)
 	mux.HandleFunc("GET "+bookPath+"{id}/{file}", n.serveFile)
@@ -217,11 +219,21 @@ func (n *Node) resolve(ctx context.Context, friend *Friend, handle string) (t ta
 	t, ok := n.handles.lookup(friend.Theirs, handle)
 	if !ok {
 		// We may have restarted since. Handles for our own books don't change.
+		// Nor do those for books in the lists we pass along.
+		st := n.state()
 		_, idx, err := n.lib.index(ctx)
-		if err != nil {
-			return t, nil, err
+		if err == nil {
+			t, ok = n.handles.lookupOwn(friend.Theirs, handle, idx, st.ShareWide)
 		}
-		if t, ok = n.handles.lookupOwn(friend.Theirs, handle, idx, n.state().ShareWide); !ok {
+		if !ok && !st.NearOnly {
+			lists, _ := n.onward(ctx, friend)
+			t, ok = n.handles.lookupOnward(friend.Theirs, handle, lists)
+		}
+		switch {
+		case ok:
+		case err != nil && !errors.Is(err, errNoLibrary):
+			return t, nil, err
+		default:
 			return t, nil, errNotFound
 		}
 	}
@@ -270,30 +282,6 @@ func (n *Node) serveCover(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", c.mime)
 	w.Write(c.data)
-}
-
-// serveBooks lists all our own books, for a friend who browses instead of
-// searching. It shows nothing that searching doesn't.
-func (n *Node) serveBooks(w http.ResponseWriter, r *http.Request) {
-	_, idx, err := n.lib.index(r.Context())
-	if err != nil {
-		n.replyJSON(w, nil, err)
-		return
-	}
-	w.Header().Set("ETag", idx.tag())
-	if r.Header.Get("If-None-Match") == idx.tag() {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	books, friend := slices.Clone(idx.books), friendOf(r)
-	for i := range books {
-		books[i].ID = n.handles.name(friend.Theirs, target{id: books[i].ID})
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Encoding", "gzip")
-	z := gzip.NewWriter(w)
-	defer z.Close()
-	json.NewEncoder(z).Encode(books)
 }
 
 func (n *Node) serveFile(w http.ResponseWriter, r *http.Request) {
@@ -438,6 +426,7 @@ func (b *Book) tidy() {
 	b.Seconds = clampSeconds(b.Seconds)
 	b.Size = max(0, min(b.Size, 1<<44))
 	b.Episodes = max(0, min(b.Episodes, 1e6))
+	b.Steps = max(0, min(b.Steps, maxSteps))
 }
 
 // friendsOnline lists friends who answered the last check.
@@ -488,6 +477,7 @@ func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
 	}
 	friends := n.friendsOnline()
 	found := make([][]Book, len(friends)+1) // ours is last
+	answered := make([]bool, len(friends))
 	var failed atomic.Int32
 	var wg sync.WaitGroup
 	for i, f := range friends {
@@ -496,9 +486,12 @@ func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
 			defer cancel()
 			var err error
 			if found[i], err = n.searchFriend(ctx, f.Name, query, scope); err != nil {
+				found[i] = nil
 				n.logf("searching %s: %v", f.Name, err)
 				failed.Add(1)
+				return
 			}
+			answered[i] = true
 		})
 	}
 	wg.Go(func() {
@@ -507,24 +500,47 @@ func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
 			out.Own = nil
 		}
 	})
+	var known []*item
+	wg.Go(func() { known = n.View(ctx).search(query) })
 	wg.Wait()
 	out.Failed = int(failed.Load())
 	out.Asked = len(friends) - out.Failed
 
 	merged := map[string]*Result{}
+	result := func(b Book) *Result {
+		k := b.key()
+		r := merged[k]
+		if r == nil {
+			r = &Result{Book: b}
+			merged[k] = r
+			out.Results = append(out.Results, r)
+		}
+		return r
+	}
 	for i, books := range found {
 		for _, b := range books {
-			k := b.key()
-			r := merged[k]
-			if r == nil {
-				r = &Result{Book: b}
-				merged[k] = r
-				out.Results = append(out.Results, r)
-			}
+			r := result(b)
 			if i == len(friends) {
 				r.Mine, r.own = true, b.ID
 			} else {
 				r.Sources = append(r.Sources, friends[i].Name+"/"+b.ID)
+			}
+		}
+	}
+
+	// The lists we have may know of more, from further away. Those of friends
+	// who didn't answer may be out of date: they may even have removed us.
+	from := map[string]bool{}
+	for i, f := range friends {
+		from[f.Name] = answered[i]
+	}
+	for _, it := range known {
+		for _, s := range it.sources {
+			if name, _, _ := strings.Cut(s, "/"); !from[name] {
+				continue // this includes our own library, which has been searched
+			}
+			if r := result(it.Book); !slices.Contains(r.Sources, s) {
+				r.Sources = append(r.Sources, s)
 			}
 		}
 	}
