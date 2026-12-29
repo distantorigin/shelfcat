@@ -167,6 +167,7 @@ When you add tests:
 - **On Windows, `-race` without that tag crashes** with a `checkptr` error in Tailscale's `ipn/desktop`. It isn't a race in our code, and the downloads leave that part out anyway.
 - **`onlineTimeout` is long on purpose.** After a restart, the first handshake often goes to an old address, and the tunnel only retries after five seconds. A shorter limit makes reconnecting unreliable.
 - **Audiobookshelf deletes a saved place by the place's own ID,** not the book's.
+- **Apps are often older than the server they talk to.** The sign-in reply has a `token`, which Audiobookshelf 3 dropped, because BookPlayer 6.1 needs it. `apps_bookplayer_test.go` makes the same requests as BookPlayer. When an app doesn't work, read its released version, not its latest code.
 - **The app server copies Audiobookshelf 3.0.1** (`absVersion`). Check changes to its replies against that version's source.
 - **On Windows, `go test` may end with `unlinkat ... Access is denied`** after the tests pass. It couldn't delete its temporary program. Look for the `ok` line to see the result.
 - **`bin/shelfcat.exe` can't be rebuilt while it's running.** Ask the user before stopping a copy you didn't start.

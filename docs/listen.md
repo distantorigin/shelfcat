@@ -7,7 +7,7 @@ To try a book without an app, you can [listen in your browser](#listen-in-your-b
 ## Before you start
 
 - [Install Shelfcat](install.md), and connect it to your server or a friend.
-- Install an app. For Android, get [Audiobookshelf from Google Play](https://play.google.com/store/apps/details?id=com.audiobookshelf.app). The iPhone version is [a beta that's often full](https://github.com/advplyr/audiobookshelf-app). Other Audiobookshelf apps, such as ShelfPlayer, might work, but nobody has tested them with Shelfcat.
+- Install an app. For Android, get [Audiobookshelf from Google Play](https://play.google.com/store/apps/details?id=com.audiobookshelf.app). The iPhone version is [a beta that's often full](https://github.com/advplyr/audiobookshelf-app). [BookPlayer](https://apps.apple.com/app/bookplayer/id1138219998) also works on iPhone, but starts streamed books from the beginning, and doesn't count towards your listening statistics. Other Audiobookshelf apps, such as Lissen and ShelfPlayer, might work, but nobody has tested them with Shelfcat.
 
 If a friend runs Shelfcat and gave you a login, you only need the app. See [Use a login from a friend](#use-a-login-from-a-friend).
 

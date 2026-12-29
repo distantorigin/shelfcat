@@ -111,6 +111,8 @@ func newAppServer(n *Node) *appServer {
 	a.libraryRoutes(user)
 
 	user("GET /api/items/{id}", a.getItem)
+	user("POST /api/items/batch/get", a.getItems)
+	user("GET /api/items/{id}/download", a.download)
 	user("POST /api/items/{id}/play", a.play)
 	user("POST /api/items/{id}/play/{episode}", a.play)
 	user("GET /api/items/{id}/file/{file}", a.file)

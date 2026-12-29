@@ -149,6 +149,9 @@ func (a *appServer) sendTokens(w http.ResponseWriter, r *http.Request, l *Login)
 	v := a.welcome(r.Context(), l)
 	u := v["user"].(obj)
 	u["accessToken"], u["refreshToken"] = a.token("access", l), a.token("refresh", l)
+	// Audiobookshelf 3 no longer sends this one, but BookPlayer 6.1 and other
+	// apps from before then can't sign in without it.
+	u["token"] = u["accessToken"]
 	send(w, v)
 }
 

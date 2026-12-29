@@ -1,12 +1,15 @@
 package main
 
 import (
+	"archive/zip"
 	"html"
+	"io"
 	"mime"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -215,6 +218,35 @@ func (a *appServer) getItem(w http.ResponseWriter, r *http.Request, l *Login) {
 	send(w, out)
 }
 
+// getItems describes several items in full. Like Audiobookshelf, it leaves out
+// any that it can't find.
+func (a *appServer) getItems(w http.ResponseWriter, r *http.Request, l *Login) {
+	var req struct{ LibraryItemIDs []string }
+	if !receive(w, r, &req) {
+		return
+	}
+	if len(req.LibraryItemIDs) == 0 || len(req.LibraryItemIDs) > 1000 {
+		http.Error(w, "Invalid payload", http.StatusForbidden)
+		return
+	}
+	found := make([]obj, len(req.LibraryItemIDs))
+	few := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, id := range req.LibraryItemIDs {
+		few <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-few }()
+			if it := a.n.Item(r.Context(), id, nil); it != nil {
+				if o, err := a.n.OpenItem(r.Context(), it); err == nil {
+					found[i] = a.expandedJSON(o)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	send(w, obj{"libraryItems": append([]obj{}, slices.DeleteFunc(found, func(o obj) bool { return o == nil })...)})
+}
+
 func (a *appServer) cover(w http.ResponseWriter, r *http.Request) {
 	it, err := a.find(r, nil)
 	var c cover
@@ -255,6 +287,49 @@ func (a *appServer) file(w http.ResponseWriter, r *http.Request, l *Login) {
 		id = o.inos[f.ID]
 	}
 	a.serve(w, r, it, id)
+}
+
+// download sends a whole item: the file itself if there's only one, or else a
+// zip file.
+func (a *appServer) download(w http.ResponseWriter, r *http.Request, l *Login) {
+	it, err := a.find(r, l)
+	var o *openItem
+	if err == nil {
+		o, err = a.n.OpenItem(r.Context(), it)
+	}
+	if err == nil && len(o.Files) == 0 {
+		err = errNotFound
+	}
+	if err != nil {
+		a.refuse(w, err)
+		return
+	}
+	if len(o.Files) == 1 {
+		a.serve(w, r, it, o.inos[o.Files[0].ID])
+		return
+	}
+	name, bookID, _ := strings.Cut(o.source, "/")
+	src := &source{a.n, name, bookID, nil}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": cleanName(it.Title) + ".zip"}))
+	z := zip.NewWriter(w)
+	for _, f := range o.Files {
+		// Audio doesn't get any smaller, so don't try.
+		to, err := z.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Store, Modified: time.UnixMilli(it.Added)})
+		if err == nil {
+			from := src.file(r.Context(), f)
+			_, err = io.Copy(to, from)
+			from.Close()
+		}
+		if err != nil {
+			if r.Context().Err() == nil {
+				a.n.logf("sending a zip file: %v", err)
+				a.n.catalog.distrust(it, o.source)
+			}
+			panic(http.ErrAbortHandler) // as in serve
+		}
+	}
+	z.Close()
 }
 
 // track serves a session's files. Only the app that started it knows its ID.
