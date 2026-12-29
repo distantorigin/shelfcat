@@ -256,6 +256,9 @@ func TestRemoveCutsOffDownloads(t *testing.T) {
 	if _, err := io.ReadFull(f, make([]byte, 1<<20)); err != nil {
 		t.Fatal(err)
 	}
+	if up, down := a.Speeds()["bob"], b.Speeds()["alice"]; strings.HasSuffix(up, "up 0 KB/s") || strings.HasPrefix(down, "Down 0 KB/s") {
+		t.Errorf("speeds: alice sees %q and bob sees %q", up, down)
+	}
 	if err := a.Remove("bob"); err != nil {
 		t.Fatal(err)
 	}

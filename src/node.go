@@ -51,6 +51,7 @@ type Node struct {
 	st       *State
 	remotes  map[string]*remote               // by friend name, created on first use
 	conns    map[*peerConn]struct{}           // open connections from friends
+	speeds   map[key.NodePublic]*speeds       // by friend
 	online   map[string]bool                  // by friend name, as of the last check
 	arrived  chan struct{}                    // closed and replaced when a friend comes online
 	nearOnly map[key.NodePublic]bool          // friends who said they don't share with friends of friends
@@ -88,6 +89,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 		remotes:  map[string]*remote{},
 		conns:    map[*peerConn]struct{}{},
 		online:   map[string]bool{},
+		speeds:   map[key.NodePublic]*speeds{},
 		arrived:  make(chan struct{}),
 		nearOnly: map[key.NodePublic]bool{},
 		paired:   map[key.NodePublic]pairedInvite{},
@@ -467,6 +469,7 @@ func (n *Node) Remove(name string) error {
 	delete(n.online, name)
 	delete(n.limiters, gone)
 	delete(n.nearOnly, gone)
+	delete(n.speeds, gone)
 	n.mu.Unlock()
 	if r != nil {
 		r.close()
@@ -537,6 +540,7 @@ func (n *Node) remote(name string) *remote {
 	for _, f := range n.st.Friends {
 		if f.Name == name {
 			r := newRemote(f.Addr, f.Mine, n.logf)
+			r.down = &n.speedsOf(f.Theirs).down
 			n.remotes[name] = r
 			return r
 		}

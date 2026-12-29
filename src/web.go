@@ -303,7 +303,8 @@ func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem 
 		Link    string
 		Friends []apiFriend
 		Sharing map[string]string // by name, if we know
-	}{link, s.friends(), sharing}})
+		Speeds  map[string]string
+	}{link, s.friends(), sharing, s.n.Speeds()}})
 }
 
 func (s *web) invite(w http.ResponseWriter, r *http.Request) {
