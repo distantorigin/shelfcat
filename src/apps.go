@@ -40,6 +40,7 @@ type appServer struct {
 	sessions map[string]*playSession
 	sockets  map[*socket]struct{}
 	tries    chan struct{} // limits guessing at passwords
+	browsing sync.Map      // by login ID, whether the library they last looked at is from friends
 }
 
 // playSession is one book being played by one app.
@@ -104,10 +105,8 @@ func newAppServer(n *Node) *appServer {
 
 	user("GET /api/libraries", func(w http.ResponseWriter, r *http.Request, l *Login) {
 		v, libs := n.View(r.Context()), []obj{}
-		for _, podcasts := range []bool{false, true} {
-			if !podcasts || len(v.in(true, "")) > 0 {
-				libs = append(libs, a.library(v, podcasts))
-			}
+		for _, k := range a.sections(v) {
+			libs = append(libs, a.library(v, k))
 		}
 		send(w, obj{"libraries": libs})
 	})

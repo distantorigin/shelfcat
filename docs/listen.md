@@ -33,6 +33,13 @@ Only apps can use port 13391. You can't add Shelfcat to an Audiobookshelf server
 
 The library has your own books and those of friends who are online. It also has books from [friends of friends, and beyond](connect.md#share-with-friends-of-friends), if they chose to share that way.
 
+Your app shows these as separate libraries that you can switch between:
+
+- **Everyone's books:** your own books and everyone else's.
+- **From friends:** only the books that aren't on your Audiobookshelf server. You see this once you've connected your server and added a friend.
+
+Podcasts have libraries of their own, if there are any.
+
 When you play a friend's book, it streams from their computer through yours. It isn't added to your Audiobookshelf server.
 
 You can browse, search, play, and download books to your phone. Bookmarks, podcasts, and ebooks work too.

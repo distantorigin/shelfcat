@@ -223,7 +223,8 @@ func (a *appServer) getItem(w http.ResponseWriter, r *http.Request, l *Login) {
 			out["userMediaProgress"] = p.forApps(l.ID)
 		}
 	}
-	send(w, out)
+	// Apps switch to the library that a book says it's in.
+	send(a.inSection(w, section{podcasts: it.Podcast, friends: a.lastSection(l).friends && !it.mine()}), out)
 }
 
 // getItems describes several items in full. Like Audiobookshelf, it leaves out

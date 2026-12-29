@@ -33,6 +33,16 @@ type item struct {
 	authors []string
 }
 
+// mine says whether it's in our own library.
+func (it *item) mine() bool {
+	return slices.ContainsFunc(it.sources, func(s string) bool { return strings.HasPrefix(s, "/") })
+}
+
+func (v *view) mine(id string) bool {
+	it := v.byID[id]
+	return it != nil && it.mine()
+}
+
 func (it *item) hasAudio() bool { return it.Podcast || it.Seconds > 0 || it.Ebook == "" }
 
 type catalog struct {
@@ -287,20 +297,17 @@ func (c *catalog) forget(friend string) {
 	c.view, c.found, c.details = nil, map[string]*item{}, map[string]*openItem{}
 }
 
-// in returns the items of one of our two libraries in the given order.
-func (v *view) in(podcasts bool, order string) []*item {
+// in returns the items of one of our libraries in the given order.
+func (v *view) in(sec section, order string) []*item {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	k := order
-	if podcasts {
-		k = "podcasts " + order
-	}
+	k := fmt.Sprint(sec, order)
 	if s, ok := v.sorted[k]; ok {
 		return s
 	}
 	s := []*item{}
 	for _, it := range v.items {
-		if it.Podcast == podcasts {
+		if it.Podcast == sec.podcasts && !(sec.friends && it.mine()) {
 			s = append(s, it)
 		}
 	}
@@ -343,8 +350,8 @@ func lastFirst(authors string) string {
 // ---- Finding things ----
 
 // SearchItems searches everyone, like SearchAll, for the apps.
-func (n *Node) SearchItems(ctx context.Context, query string, podcasts bool) []*item {
-	res := n.SearchAll(ctx, query)
+func (n *Node) SearchItems(ctx context.Context, query string, k section) []*item {
+	res := n.search(ctx, query, k.friends)
 	v := n.View(ctx)
 	c := &n.catalog
 	c.mu.Lock()
@@ -352,7 +359,7 @@ func (n *Node) SearchItems(ctx context.Context, query string, podcasts bool) []*
 	out := []*item{}
 	seen := map[string]bool{}
 	for _, r := range res.Results {
-		if r.Podcast != podcasts {
+		if r.Podcast != k.podcasts {
 			continue
 		}
 		it := c.newItem(r.Book, itemKey(&r.Book))
@@ -407,7 +414,7 @@ func (n *Node) Item(ctx context.Context, id string, hint *Book) *item {
 	if it != nil || hint == nil {
 		return it
 	}
-	for _, it := range n.SearchItems(ctx, titleQuery(*hint), hint.Podcast) {
+	for _, it := range n.SearchItems(ctx, titleQuery(*hint), section{podcasts: hint.Podcast}) {
 		if it.ID == id {
 			return it
 		}

@@ -82,6 +82,7 @@ Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `sear
 - **Handle:** what a friend sees instead of a book's ID. It works for that friend only.
 - **Source:** where a book can be fetched, written `friend/handle`, or `/id` for our own library.
 - **Item:** a book in the combined catalogue, whoever has it.
+- **Section:** one of the libraries that apps see: everything, or only what's from friends.
 - **Place:** how far someone is in a book. The type is `Progress`.
 - **Wide:** to do with friends of friends, and people further away. `ShareWide` lets them find our books, and is off by default. `NearOnly` turns off seeing theirs and passing things along, which are on by default.
 - **Onward:** what a friend lets us pass along, or what we pass along to them. **Steps** are how many friends passed a book along.

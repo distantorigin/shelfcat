@@ -264,12 +264,14 @@ func (s *web) render(w http.ResponseWriter, tmpl string, p page) {
 func (s *web) home(w http.ResponseWriter, r *http.Request) {
 	type data struct {
 		Query           string
+		Others          bool // leaving out our own
 		Searched        bool
 		HasServer       bool
 		Friends, Online int
 		SearchResults
 	}
 	d := data{Query: strings.TrimSpace(r.FormValue("q")), HasServer: s.hasServer()}
+	d.Others = d.HasServer && r.FormValue("others") != ""
 	for _, f := range s.friends() {
 		if !f.Pending {
 			d.Friends++
@@ -281,7 +283,7 @@ func (s *web) home(w http.ResponseWriter, r *http.Request) {
 	p := page{Title: "Search"}
 	if d.Query != "" {
 		d.Searched = true
-		d.SearchResults = s.n.SearchAll(r.Context(), d.Query)
+		d.SearchResults = s.n.search(r.Context(), d.Query, d.Others)
 		s.n.playable(d.Results)
 		p.Title = d.Query + ", search results"
 		if d.Own != nil {

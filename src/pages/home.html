@@ -3,9 +3,10 @@
 <form action="/" role="search">
 <label for="q">Title, author, narrator or series</label>
 <div class="row"><input id="q" name="q" type="search" maxlength="200" value="{{.Query}}"{{if not .Searched}} autofocus{{end}}><button>Search</button></div>
+{{if .HasServer}}<div class="check"><input type="checkbox" id="others" name="others" value="1"{{if .Others}} checked{{end}}><label for="others">Only show books I don't have</label></div>{{end}}
 </form>
 {{if .Searched}}
-<p>{{.Total}} {{if eq .Total 1}}result{{else}}results{{end}}. {{.Asked}} of {{.Friends}} {{if eq .Friends 1}}friend{{else}}friends{{end}} searched{{if .HasServer}}, plus your own library{{end}}.{{if .Failed}} {{.Failed}} online but didn't answer.{{end}}{{if .More}} Showing the best {{len .Results}}; add another word to narrow it down.{{end}}</p>
+<p>{{.Total}} {{if eq .Total 1}}result{{else}}results{{end}}. {{.Asked}} of {{.Friends}} {{if eq .Friends 1}}friend{{else}}friends{{end}} searched{{if .Others}}. Books you already have are left out{{else if .HasServer}}, plus your own library{{end}}.{{if .Failed}} {{.Failed}} online but didn't answer.{{end}}{{if .More}} Showing the best {{len .Results}}; add another word to narrow it down.{{end}}</p>
 {{$has := .HasServer}}
 <ol>
 {{range .Results}}{{$title := .Title}}<li class="book">

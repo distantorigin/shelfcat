@@ -436,7 +436,8 @@ type Result struct {
 	Book
 	Mine    bool     // already in our own library
 	Sources []string // "friend/handle", for each place to get it
-	own     string   // our own book's ID, if Mine
+	own     string   // our own book's ID, if searching our library found it
+	have    bool     // like Mine, but also for podcasts with other episodes
 	Play    string   // the ID of its page for playing it, if it has audio
 }
 
@@ -453,6 +454,11 @@ type SearchResults struct {
 func (r SearchResults) Total() int { return len(r.Results) + r.More }
 
 func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
+	return n.search(ctx, query, false)
+}
+
+// search searches everyone. With others, it leaves out what we have ourselves.
+func (n *Node) search(ctx context.Context, query string, others bool) SearchResults {
 	var out SearchResults
 	q := normal(query)
 	if q == "" || len(query) > maxQuery {
@@ -487,8 +493,9 @@ func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
 			out.Own = nil
 		}
 	})
+	var v *view
 	var known []*item
-	wg.Go(func() { known = n.View(ctx).search(query) })
+	wg.Go(func() { v = n.View(ctx); known = v.search(query) })
 	wg.Wait()
 	out.Failed = int(failed.Load())
 	out.Asked = len(friends) - out.Failed
@@ -530,6 +537,15 @@ func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
 				r.Sources = append(r.Sources, s)
 			}
 		}
+	}
+
+	for _, r := range out.Results {
+		// Our own copy may not have matched, if it says less about the book.
+		r.have = r.Mine || v.mine(n.catalog.id("item", itemKey(&r.Book)))
+		r.Mine = r.Mine || r.have && !r.Podcast // a friend may have more episodes
+	}
+	if others {
+		out.Results = slices.DeleteFunc(out.Results, func(r *Result) bool { return r.have })
 	}
 
 	want := strings.Fields(q)
