@@ -58,7 +58,7 @@ Shelfcat's page opens in your browser. To get back to it later, open Shelfcat ag
 
 ## Install on a server
 
-Shelfcat runs on x64 and 64-bit ARM servers. The server doesn't need a screen.
+Shelfcat runs on ordinary 64-bit Intel and AMD servers (x86-64) and on 64-bit ARM ones, such as a Raspberry Pi with a 64-bit system. The server doesn't need a screen.
 
 In these steps, replace `SERVER-ADDRESS` with the server's address on your network, such as `192.168.1.20`. On most Linux servers, `hostname -I` shows it. If you see several, use the one that looks like the addresses of your other devices.
 

@@ -1,0 +1,5 @@
+# Shell scripts and the installer's text files need these line endings.
+* text=auto eol=lf
+*.ico binary
+*.icns binary
+*.png binary
