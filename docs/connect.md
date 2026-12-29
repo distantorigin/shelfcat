@@ -79,7 +79,7 @@ To disconnect from a friend later, select **Remove** next to their name. That cu
    - **Add to my library** copies it to your Audiobookshelf server. This button appears once you've connected a server.
    - **Download** saves it through your browser. A book with several files arrives as a zip.
 
-You can follow added books under **Transfers**. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
+You can follow added books under **Transfers**, which updates by itself. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
 
 If you have several book or podcast libraries, go to **Settings** and use **Add books to** and **Add podcasts to** to choose where added ones go.
 

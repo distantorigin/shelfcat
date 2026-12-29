@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"html"
 	"io"
 	"net/http"
@@ -213,6 +214,51 @@ func TestAppsPage(t *testing.T) {
 	if _, err := http.Get(p.base + "/ping"); err == nil {
 		t.Error("still listening")
 	}
+}
+
+// Someone with a screen reader can tell what each bar is for, and the page's
+// script has what it needs.
+func TestTransferProgress(t *testing.T) {
+	t.Parallel()
+	n, s := start(t, newDir(t, testRelay(t)))
+	tr := &Transfer{Wanted: Wanted{Ref: "REF", Book: Book{Title: "Emma"}}}
+	tr.ctx, tr.cancel = context.WithCancel(t.Context())
+	n.mu.Lock()
+	n.transfers = []*Transfer{tr}
+	n.mu.Unlock()
+	tr.total.Store(300 << 20)
+
+	stage := func(state transferState, done int64, name string, texts ...string) {
+		t.Helper()
+		tr.set(state, errors.New("no space"))
+		tr.done.Store(done)
+		page := s.get(t, "/transfers")
+		want(t, name, page, append(texts, `id="REF" data-stage="`+name+`"`, `<h2 id="title-REF">Emma</h2>`)...)
+		if bar := strings.Contains(page, "<progress"); bar != (name == "copying" || name == "saving") {
+			t.Errorf("%s: progress bar: %v", name, bar)
+		}
+	}
+	stage(queued, 0, "queued", "Waiting its turn", "Cancel")
+	stage(waiting, 0, "waiting", "to come online")
+	stage(copying, 126<<20, "copying", "42% of 300 MB", `<progress max="100" value="42" aria-labelledby="title-REF">`)
+	stage(copying, 300<<20-1, "copying", "99% of 300 MB")
+	stage(copying, 300<<20, "saving", "Saving to your library", `<progress aria-labelledby="title-REF">`)
+	stage(finished, 300<<20, "finished", "Added to your library", `id="clear"`)
+	stage(failed, 0, "failed", "Failed: no space", "Try again")
+	stage(cancelled, 0, "cancelled", "Cancelled", "Try again")
+
+	req, _ := http.NewRequest("GET", s.url()+"transfers", nil)
+	res, err := s.signedInDo(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	nonce := regexp.MustCompile(`<script nonce="(\w{20,})" src="/transfers.js" defer></script>`).FindSubmatch(b)
+	if p := res.Header.Get("Content-Security-Policy"); nonce == nil || !strings.HasSuffix(p, "; connect-src 'self'; script-src 'nonce-"+string(nonce[1])+"'") || strings.Contains(p, "media-src") {
+		t.Errorf("policy: %s", p)
+	}
+	want(t, "script", s.get(t, "/transfers.js"), "fetch('/transfers'")
 }
 
 func TestTransfersPage(t *testing.T) {

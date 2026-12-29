@@ -15,8 +15,7 @@ import (
 )
 
 // Playing on the page, with the browser's own player. It plays one file, and
-// links lead to other places in the book. pages/play.js, the only script we
-// have, remembers the place and goes from one file to the next.
+// links lead to other places in the book. pages/play.js remembers the place and goes from one file to the next.
 
 // playLink is somewhere to jump to: a chapter, a part or an episode.
 type playLink struct {
@@ -80,13 +79,12 @@ func (s *web) playPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "play", p)
 		return
 	}
-	// Only this page may load anything, and only from here. The nonce allows
-	// the one script tag in the template.
-	d := player{item: it, Nonce: rand.Text()}
+	// Only this page may load audio and images, and only from here.
+	d := player{item: it, Nonce: allowScript(w)}
 	d.script = forScript{Key: "place/" + it.ID, Base: "/play/" + it.ID + "/", Asked: r.FormValue("at")+r.FormValue("part") != "",
 		Item: it.ID, Sitting: rand.Text(), Token: *s.pageToken.Load()}
 	h := w.Header()
-	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'; connect-src 'self'; script-src 'nonce-"+d.Nonce+"'")
+	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'")
 	if it.Podcast {
 		d.episodes(s.n, o, r.FormValue("episode"))
 	} else {
@@ -233,12 +231,6 @@ func (s *web) listened(w http.ResponseWriter, r *http.Request) {
 	}
 	s.n.places.change(s.listener(), func(rec *Listener) { rec.sat(it, sat, seconds, now) })
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *web) playScript(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	b, _ := pageFiles.ReadFile("pages/play.js")
-	w.Write(b)
 }
 
 // playFile sends the player its audio, and nothing but audio.

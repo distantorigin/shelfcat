@@ -105,7 +105,7 @@ func TestPlayOnPage(t *testing.T) {
 			t.Fatalf("scripts: %q", m)
 		}
 		nonces = append(nonces, string(m[0][1]))
-		if p := res.Header.Get("Content-Security-Policy"); !strings.Contains(p, "default-src 'none'") || !strings.Contains(p, "media-src 'self'") || !strings.HasSuffix(p, "; script-src 'nonce-"+nonces[len(nonces)-1]+"'") {
+		if p := res.Header.Get("Content-Security-Policy"); !strings.Contains(p, "default-src 'none'") || !strings.Contains(p, "media-src 'self'") || !strings.Contains(p, "; script-src 'nonce-"+nonces[len(nonces)-1]+"';") {
 			t.Errorf("policy: %s", p)
 		}
 	}

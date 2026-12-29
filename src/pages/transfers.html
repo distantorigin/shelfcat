@@ -1,10 +1,14 @@
 {{define "transfers"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
 <h1>Transfers</h1>
-{{if .Transfers}}<div class="row"><a href="/transfers">Refresh</a></div>
-<ul class="plain">{{range .Transfers}}<li class="book"><h2>{{.Book.Title}}</h2><p>{{.Status}}</p>
+<noscript><div class="row"><a href="/transfers">Refresh</a></div></noscript>
+<p id="news" class="unseen" role="status"></p>
+<div id="transfers">{{if .Transfers}}
+<ul class="plain">{{range .Transfers}}{{$stage := .Stage}}<li class="book" id="{{.Ref}}" data-stage="{{$stage}}"><h2 id="title-{{.Ref}}">{{.Book.Title}}</h2><p>{{.Status}}</p>
+{{if eq $stage "copying"}}<progress max="100" value="{{.Percent}}" aria-labelledby="title-{{.Ref}}"></progress>{{else if eq $stage "saving"}}<progress aria-labelledby="title-{{.Ref}}"></progress>{{end}}
 {{if or .Active .CanRetry}}<form method="post" action="/transfers"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="ref" value="{{.Ref}}">
 {{if .Active}}<button name="do" value="cancel" aria-label="Cancel {{.Book.Title}}">Cancel</button>{{else}}<button name="do" value="retry" aria-label="Try {{.Book.Title}} again">Try again</button>{{end}}</form>{{end}}</li>
 {{end}}</ul>
-{{if .Ended}}<form method="post" action="/transfers"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="clear">Clear the ones that have ended</button></form>{{end}}
-{{else}}<p>Books you add to your library will show up here.</p>{{end}}
+{{if .Ended}}<form id="clear" method="post" action="/transfers"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="clear">Clear the ones that have ended</button></form>{{end}}
+{{else}}<p>Books you add to your library will show up here.</p>{{end}}</div>
+<script nonce="{{.Nonce}}" src="/transfers.js" defer></script>
 {{end}}{{template "bottom"}}{{end}}

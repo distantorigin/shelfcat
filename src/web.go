@@ -90,7 +90,8 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.mux.HandleFunc("GET /transfers", func(w http.ResponseWriter, r *http.Request) { s.transfersPage(w, "") })
 	s.mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.settingsPage(w, r, "", "") })
 	s.mux.HandleFunc("GET /play/{id}", s.playPage)
-	s.mux.HandleFunc("GET /play.js", s.playScript)
+	s.mux.HandleFunc("GET /play.js", script("play.js"))
+	s.mux.HandleFunc("GET /transfers.js", script("transfers.js"))
 	s.mux.HandleFunc("GET /play/{id}/cover", s.n.apps.cover)
 	s.mux.HandleFunc("GET /play/{id}/{file}", s.playFile)
 	s.form("/invite", s.invite)
@@ -258,6 +259,23 @@ func (s *web) render(w http.ResponseWriter, tmpl string, p page) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := pages.ExecuteTemplate(w, tmpl, p); err != nil {
 		s.n.logf("page: %v", err)
+	}
+}
+
+// allowScript lets the page we're about to send run the one script tag in its
+// template, which carries the nonce, and lets that ask Shelfcat for things.
+func allowScript(w http.ResponseWriter) (nonce string) {
+	nonce = rand.Text()
+	h := w.Header()
+	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; connect-src 'self'; script-src 'nonce-"+nonce+"'")
+	return nonce
+}
+
+func script(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		b, _ := pageFiles.ReadFile("pages/" + name)
+		w.Write(b)
 	}
 }
 
@@ -630,7 +648,8 @@ func (s *web) transfersPage(w http.ResponseWriter, problem string) {
 	d := struct {
 		Transfers []*Transfer
 		Ended     bool
-	}{Transfers: s.n.Transfers()}
+		Nonce     string
+	}{Transfers: s.n.Transfers(), Nonce: allowScript(w)}
 	for _, t := range d.Transfers {
 		d.Ended = d.Ended || !t.Active()
 	}
@@ -691,7 +710,7 @@ func lengthText(seconds float64) string {
 	}
 }
 
-//go:embed pages/*.html pages/play.js
+//go:embed pages/*.html pages/*.js
 var pageFiles embed.FS
 
 var pages = template.Must(template.New("").Funcs(template.FuncMap{

@@ -263,11 +263,25 @@ func (t *Transfer) Status() string {
 	case cancelled:
 		return "Cancelled"
 	}
-	done, total := t.done.Load(), t.total.Load()
-	if total > 0 && done >= total {
+	percent := t.Percent()
+	if percent == 100 {
 		return "Saving to your library"
 	}
-	return fmt.Sprintf("%d%% of %s", 100*done/max(total, 1), sizeText(total))
+	return fmt.Sprintf("%d%% of %s", percent, sizeText(t.total.Load()))
+}
+
+// Stage is one word for how far it's got, for the page and its script.
+func (t *Transfer) Stage() string {
+	state, _ := t.get()
+	if state == copying && t.Percent() == 100 {
+		return "saving"
+	}
+	return [...]string{queued: "queued", waiting: "waiting", copying: "copying", finished: "finished", failed: "failed", cancelled: "cancelled"}[state]
+}
+
+// Percent is how much of it has been copied. It's 100 only once all of it has.
+func (t *Transfer) Percent() int64 {
+	return min(100, 100*t.done.Load()/max(t.total.Load(), 1))
 }
 
 func (t *Transfer) Active() bool {
