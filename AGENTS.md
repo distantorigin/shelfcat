@@ -165,7 +165,7 @@ If a difference is meant to be there, add it to `meantToDiffer` with the reason.
 
 ## Packaging
 
-- `SHELFCAT_SERVICE` is set in Docker, and in `packaging/linux/shelfcat.service`. It hides starting and stopping from the page, and the container's own address from the Apps page.
+- `SHELFCAT_SERVICE` is set in Docker, and in `packaging/linux/shelfcat.service`. It hides starting and stopping from the page. In a container, the Apps page leaves out the container's own addresses.
 - Shortcuts pass `--dialog`, because without a terminal nobody would see an error.
 - The installer and `startup_windows.go` use the same registry value for starting at login. Keep them the same.
 - To try the installer without touching the user's Shelfcat, set `SHELFCAT_DIR` to a temporary folder first. It stops whichever copy uses that folder.

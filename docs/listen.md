@@ -16,7 +16,7 @@ If a friend runs Shelfcat and gave you a login, you only need the app. See [Use 
 1. In Shelfcat, go to **Apps** and select **Let apps connect**. If your computer asks whether to allow Shelfcat, say yes.
 2. Under **Name for a new login**, enter a name and select **Make login**.
 3. Copy the password. Shelfcat only shows it once.
-4. In the app, add a server. For its address, enter the one on Shelfcat's **Apps** page, such as `http://192.168.1.20:13391`.
+4. In the app, add a server. For its address, enter one from Shelfcat's **Apps** page, such as `http://192.168.1.20:13391`. If it lists several, use the first one that works.
 5. Sign in with the login you made in step 2, not your Audiobookshelf login.
 
 The app connects to the computer running Shelfcat, even if your Audiobookshelf server is on a different one. These ports are easy to mix up:

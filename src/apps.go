@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -164,28 +166,71 @@ func (a *appServer) address() string {
 	return a.addr
 }
 
-// addresses lists what to type into an app on the same network.
-func (a *appServer) addresses() []string {
-	addr := a.address()
-	host, port, err := net.SplitHostPort(addr)
+// ips lists the addresses that other devices may reach us at.
+func (a *appServer) ips() []netip.Addr {
+	at, err := netip.ParseAddrPort(a.address())
 	if err != nil {
 		return nil
 	}
-	if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() {
-		return []string{"http://" + addr}
+	if ip := at.Addr().Unmap(); !ip.IsUnspecified() {
+		return []netip.Addr{ip}
 	}
-	var out []string
-	add := func(ip net.IP) {
-		if u := "http://" + net.JoinHostPort(ip.String(), port); !slices.Contains(out, u) {
-			out = append(out, u)
-		}
-	}
-	// The address other devices most likely reach us at comes first. This
+	var out []netip.Addr
+	// The one we use to get out comes first, as it most likely works. This
 	// only looks up a route; nothing is sent.
 	if c, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {
-		add(c.LocalAddr().(*net.UDPAddr).IP)
+		out = append(out, c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap())
 		c.Close()
 	}
+	all, _ := net.Interfaces()
+	for _, i := range all {
+		if i.Flags&net.FlagUp == 0 || insideOnly.MatchString(i.Name) {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, x := range addrs {
+			if p, err := netip.ParsePrefix(x.String()); err == nil && (at.Addr().Is6() || p.Addr().Unmap().Is4()) {
+				out = append(out, p.Addr().Unmap())
+			}
+		}
+	}
+	return sortIPs(out)
+}
+
+// insideOnly matches networks for virtual machines and containers, which other
+// devices can't reach.
+var insideOnly = regexp.MustCompile(`^(docker|br-|veth|virbr|cni|podman|vEthernet \((WSL|Default Switch))`)
+
+func isTailscale(ip netip.Addr) bool {
+	return netip.MustParsePrefix("100.64.0.0/10").Contains(ip) || netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(ip)
+}
+
+func isPublic(ip netip.Addr) bool {
+	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !isTailscale(ip)
+}
+
+// sortIPs puts public addresses first, and the long IPv6 ones last.
+func sortIPs(ips []netip.Addr) []netip.Addr {
+	rank := func(ip netip.Addr) int {
+		switch {
+		case ip.Is4() && isPublic(ip):
+			return 0
+		case ip.Is4() && ip.IsPrivate():
+			return 1
+		case ip.Is4():
+			return 2
+		case isPublic(ip):
+			return 3
+		}
+		return 4
+	}
+	var out []netip.Addr
+	for _, ip := range ips {
+		if ip.IsGlobalUnicast() && !slices.Contains(out, ip) {
+			out = append(out, ip)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b netip.Addr) int { return rank(a) - rank(b) })
 	return out
 }
 

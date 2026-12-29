@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -237,11 +239,15 @@ func TestAppAddresses(t *testing.T) {
 		for i := 0; i < len(header); i += 2 {
 			r.Header.Set(header[i], header[i+1])
 		}
-		return strings.Join(s.appAddresses(r), " ")
+		var out []string
+		for _, a := range s.appAddresses(r) {
+			out = append(out, a.URL)
+		}
+		return strings.Join(out, " ")
 	}
 	own := "http://127.0.0.1" + port
 	for _, service := range []bool{false, true} {
-		s.service = service
+		s.service, s.container = service, service
 		rest := own
 		if service {
 			rest = ""
@@ -249,8 +255,11 @@ func TestAppAddresses(t *testing.T) {
 		if got := ask("localhost:13390"); got != rest {
 			t.Errorf("here, service %v: %q", service, got)
 		}
-		if got := ask("192.168.1.5:13390"); got != strings.TrimSpace("http://192.168.1.5"+port+" "+rest) {
+		if got := ask("192.168.1.5:13390"); got != "http://192.168.1.5"+port {
 			t.Errorf("from the network, service %v: %q", service, got)
+		}
+		if got := ask("nas:13390"); got != strings.TrimSpace("http://nas"+port+" "+rest) {
+			t.Errorf("by name, service %v: %q", service, got)
 		}
 		if got := ask("books.example", "X-Forwarded-Proto", "https"); got != rest {
 			t.Errorf("through a proxy, service %v: %q", service, got)
@@ -259,5 +268,21 @@ func TestAppAddresses(t *testing.T) {
 	want(t, "in Docker", s.get(t, "/apps"), "with port 13391")
 	if p := s.get(t, "/settings"); strings.Contains(p, "Stop Shelfcat now") || strings.Contains(p, "when I log in") {
 		t.Error("in Docker, the page offers to start and stop Shelfcat")
+	}
+}
+
+func TestSortIPs(t *testing.T) {
+	t.Parallel()
+	var ips []netip.Addr
+	for _, s := range strings.Fields("fd00::1 fe80::1 2606:4700::1 127.0.0.1 100.71.1.1 169.254.1.1 192.168.1.20 10.0.0.2 192.168.1.20 8.8.4.4") {
+		ips = append(ips, netip.MustParseAddr(s))
+	}
+	if got, want := fmt.Sprint(sortIPs(ips)), "[8.8.4.4 192.168.1.20 10.0.0.2 100.71.1.1 2606:4700::1 fd00::1]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	for name, inside := range map[string]bool{"docker0": true, "br-1a2b": true, "vEthernet (WSL (Hyper-V firewall))": true, "eth0": false, "br0": false, "Wi-Fi": false, "vEthernet (External)": false} {
+		if insideOnly.MatchString(name) != inside {
+			t.Errorf("%s: want %v", name, inside)
+		}
 	}
 }

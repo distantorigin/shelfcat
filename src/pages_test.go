@@ -182,7 +182,7 @@ func TestAppsPage(t *testing.T) {
 		return m[1]
 	}
 	want(t, "off", s.get(t, "/apps"), "Let apps connect")
-	want(t, "on", do("do", "on"), "Address to add in the app: <strong>http://127.0.0.1:", "Nobody can log in yet")
+	want(t, "on", do("do", "on"), "add this server's address", "<strong>http://127.0.0.1:", "Nobody can log in yet")
 	page := do("do", "add", "name", " Tris ")
 	first := password(page)
 	if strings.Contains(s.get(t, "/apps"), first) {

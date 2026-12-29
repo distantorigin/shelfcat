@@ -15,6 +15,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -65,7 +66,8 @@ type web struct {
 	tail       *tailnet
 	// service means something like Docker starts and stops us, on a computer
 	// that people reach over the network.
-	service bool
+	container bool // in Docker, or something like it
+	service   bool
 }
 
 // startWeb starts the local web server and advertises it to other commands.
@@ -75,7 +77,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 		return nil, nil, err
 	}
 	s := &web{n: n, addr: reachable(ln.Addr()), token: rand.Text(), setupToken: rand.Text(), tries: make(chan struct{}, 2),
-		mux: http.NewServeMux(), quit: make(chan struct{}, 1), service: os.Getenv("SHELFCAT_SERVICE") != ""}
+		mux: http.NewServeMux(), quit: make(chan struct{}, 1), service: os.Getenv("SHELFCAT_SERVICE") != "", container: inContainer()}
 	s.tail = &tailnet{s: s}
 	s.newPageToken()
 	if err := writeJSON(n.dir, "control.json", control{s.addr, s.token}); err != nil {
@@ -120,6 +122,15 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 		go s.tail.start()
 	}
 	return s, func() { srv.Close(); s.tail.stop(true) }, nil
+}
+
+func inContainer() bool {
+	for _, name := range []string{"/.dockerenv", "/run/.containerenv"} { // Docker's and Podman's
+		if _, err := os.Stat(name); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // reachable is where this computer finds us, if we listen on a.
@@ -415,43 +426,70 @@ func (s *web) saveStartup(w http.ResponseWriter, r *http.Request) {
 
 // ---- Apps ----
 
+// appAddress is something to type into an app.
+type appAddress struct {
+	URL    string
+	Where  string // it works
+	Public bool
+}
+
 // appAddresses lists what to type into an app. If this page was reached over
-// the network, apps can use the same address.
-func (s *web) appAddresses(r *http.Request) []string {
-	out := s.n.apps.addresses()
-	if len(out) == 0 {
+// the network by a name, apps can use the same one.
+func (s *web) appAddresses(r *http.Request) (out []appAddress) {
+	_, port, err := net.SplitHostPort(s.n.apps.address())
+	if err != nil {
 		return nil
 	}
-	if s.service {
-		out = nil // the container's own address is of no use outside it
+	ips := s.n.apps.ips()
+	if s.container {
+		ips = nil // its own addresses are of no use outside it
+	}
+	add := func(host, where string, public bool) {
+		out = append(out, appAddress{"http://" + net.JoinHostPort(host, port), where, public})
 	}
 	host, h := hostOf(r), r.Header
 	proxied := h.Get("X-Forwarded-For") != "" || h.Get("X-Forwarded-Host") != "" || h.Get("X-Forwarded-Proto") != ""
-	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() || proxied {
-		return out
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !proxied && !ip.IsLoopback() {
+			ips = sortIPs(append([]netip.Addr{ip}, ips...))
+		}
+	} else if host != "localhost" && !proxied {
+		add(host, "the name you opened this page by", false)
 	}
-	_, port, _ := net.SplitHostPort(s.n.apps.address())
-	u := "http://" + net.JoinHostPort(host, port)
-	return append([]string{u}, slices.DeleteFunc(out, func(a string) bool { return a == u })...)
+	for _, ip := range ips {
+		switch {
+		case isPublic(ip):
+			add(ip.String(), "public, but not encrypted", true)
+		case ip.IsLoopback():
+			add(ip.String(), "this computer only", false)
+		case isTailscale(ip):
+			add(ip.String(), "Tailscale", false)
+		default:
+			add(ip.String(), "your network", false)
+		}
+	}
+	return out
 }
 
 func (s *web) appsPage(w http.ResponseWriter, r *http.Request, notice, problem string, made *madeLogin) {
 	st := s.n.state()
 	d := struct {
 		On        bool
-		Addresses []string
+		Addresses []appAddress
+		Public    bool
 		Logins    []*Login
 		Made      *madeLogin
 		Tail      string
 		Listened  map[string]string // by login ID
 		Page      string            // on the page, if that isn't one of the logins
-	}{st.Apps.On, s.appAddresses(r), st.Apps.Logins, made, "", map[string]string{}, s.listeningText(onPage)}
+	}{st.Apps.On, s.appAddresses(r), false, st.Apps.Logins, made, "", map[string]string{}, s.listeningText(onPage)}
+	d.Public = slices.ContainsFunc(d.Addresses, func(a appAddress) bool { return a.Public })
 	for _, l := range st.Apps.Logins {
 		d.Listened[l.ID] = s.listeningText(l.ID)
 	}
 	if host := s.tail.status(r.Context()).Host; host != "" {
 		d.Tail = "http://" + net.JoinHostPort(host, strconv.Itoa(appsPort))
-		d.Addresses = slices.DeleteFunc(d.Addresses, func(a string) bool { return a == d.Tail })
+		d.Addresses = slices.DeleteFunc(d.Addresses, func(a appAddress) bool { return a.URL == d.Tail })
 	}
 	if err := s.n.appsErr; err != nil && st.Apps.On && s.n.apps.address() == "" && problem == "" {
 		problem = err.Error()
