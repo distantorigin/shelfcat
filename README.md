@@ -6,7 +6,7 @@ With Shelfcat, you can:
 
 - Search all your friends' libraries at once. A book that several friends have shows up once.
 - Add a friend's book to your own Audiobookshelf server, or download its files.
-- Listen to your friends' books in the Audiobookshelf app.
+- Listen to your friends' books in your browser or in the Audiobookshelf app.
 
 Connections between friends are end-to-end encrypted. There's no central server that knows who has what, and you don't need to forward ports or sign up for anything.
 
@@ -38,9 +38,9 @@ Shelfcat, your Audiobookshelf server, and the device you listen on can all be di
 3. Go to **Settings** and [connect your Audiobookshelf server](docs/connect.md#connect-your-audiobookshelf-server). If you don't have one, skip this step.
 4. Go to **Friends**. Make an invite code and send it to a friend, or paste a code that a friend sent you.
 5. Go to **Search** and look for a book.
-6. Select **Download** to save the book's files. If you connected a server, you can select **Add to my library** instead.
+6. Select **Play** to listen in your browser, or **Download** to save the book's files. If you connected a server, you can also select **Add to my library**.
 
-To listen on your phone, see [Listen in the Audiobookshelf app](docs/listen.md).
+To listen on your phone and keep your place, see [Listen in the Audiobookshelf app](docs/listen.md).
 
 ## Guides
 

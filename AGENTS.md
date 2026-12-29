@@ -57,6 +57,7 @@ In `src/`:
 | `listening.go` | Saved places, bookmarks and statistics, and syncing places with our own Audiobookshelf |
 | `signin.go` | The page's username and password: choosing them, signing in, cookies |
 | `web.go` | The page, and the API the command line uses |
+| `play.go` | Playing books on the page. It shares `apps_items.go`'s way of sending files |
 | `state.go` | Saved state, invite codes, checking names and addresses |
 | `tailnet.go` | Joining someone's Tailscale network as a machine, so their devices can reach the page and apps server from anywhere |
 | `startup_windows.go`, `startup_other.go` | Starting at login |
@@ -101,7 +102,7 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 - The Audiobookshelf key must never follow a redirect, or be sent to an address other than the one it was saved with.
 - Everything on the page goes through `web.admit`, which requires signing in. Don't serve anything around it, and don't show `pageToken` to someone who isn't signed in.
 - Until a login is chosen, the page must refuse hostnames other than `localhost` and plain IP addresses. Otherwise any website could choose it, by pointing its own domain at the user's computer.
-- The page must keep requiring a token on every POST except signing in, and keep its Content-Security-Policy. The policy blocks scripts, so the page has to work without JavaScript.
+- The page must keep requiring a token on every POST except signing in, and keep its Content-Security-Policy. The policy blocks scripts, so the page has to work without JavaScript. Only the play page may load audio and images, and only from Shelfcat itself.
 - On the apps server, wrap new routes in `user(...)` so that they need a login. The routes registered with `open(...)` are deliberate exceptions.
 - Never print or log `state.json`, `control.json`, invite codes, keys or passwords.
 

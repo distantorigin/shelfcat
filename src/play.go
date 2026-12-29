@@ -1,0 +1,171 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Playing on the page. There are no scripts, so the browser's own player does
+// the work: it plays one file, and links reload the page to jump elsewhere.
+
+// playLink is somewhere to jump to: a chapter, a part or an episode.
+type playLink struct {
+	Title, When string
+	Link        string
+	Now         bool // what the player was opened at
+}
+
+type player struct {
+	*item
+	File  string // the ID of what to play, if anything
+	At    string // seconds into it
+	What  string // which part or episode that is
+	Kind  string // what the links are
+	Links []playLink
+	Next  *playLink // the part after this one
+}
+
+func (d *player) link(name, value string) string {
+	return "/play/" + d.ID + "?" + name + "=" + url.QueryEscape(value)
+}
+
+func (s *web) playPage(w http.ResponseWriter, r *http.Request) {
+	it, err := s.n.apps.find(r, nil)
+	var o *openItem
+	if err == nil {
+		o, err = s.n.openWhere(r.Context(), it, func(o *openItem) bool { return len(o.tracks())+len(o.Episodes) > 0 })
+	}
+	if err != nil {
+		p := page{Title: "Play", Error: "This can't be played. Whoever has it may have gone offline, or it may have no audio. Try searching for it again."}
+		if errors.Is(err, errUnavailable) {
+			p.Error = "Nobody who has this can be reached right now. Try again later."
+		}
+		s.render(w, "play", p)
+		return
+	}
+	// Only this page may load anything, and only from here.
+	h := w.Header()
+	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'")
+	d := player{item: it}
+	if it.Podcast {
+		d.episodes(s.n, o, r.FormValue("episode"))
+	} else {
+		at, _ := strconv.ParseFloat(r.FormValue("at"), 64)
+		part, _ := strconv.Atoi(r.FormValue("part"))
+		d.book(o, clampSeconds(at), part)
+	}
+	s.render(w, "play", page{Title: it.Title, Data: d})
+}
+
+// slack allows for a chapter and the file it starts in being rounded
+// differently.
+const slack = 0.5
+
+// book finds what to play, given either a time in the whole book or a part.
+func (d *player) book(o *openItem, at float64, part int) {
+	tracks := o.tracks()
+	starts, total, timed := make([]float64, len(tracks)), 0.0, true
+	for i, f := range tracks {
+		starts[i] = total
+		total += f.Seconds
+		timed = timed && f.Seconds > 0
+	}
+	if part >= 1 && part <= len(tracks) {
+		at = starts[part-1]
+	} else {
+		if !timed {
+			at = 0
+		}
+		part = 1
+		for i := range tracks {
+			if timed && starts[i] <= at+slack {
+				part = i + 1
+			}
+		}
+	}
+	d.File = o.inos[tracks[part-1].ID]
+	d.At = secondsText(max(0, at-starts[part-1]))
+	partLink := func(i int) playLink {
+		l := playLink{Title: fmt.Sprintf("Part %d of %d", i, len(tracks)), Link: d.link("part", strconv.Itoa(i)), Now: i == part}
+		if timed {
+			l.When = clock(starts[i-1])
+		}
+		return l
+	}
+	if len(tracks) > 1 {
+		d.What = partLink(part).Title
+		if part < len(tracks) {
+			next := partLink(part + 1)
+			d.Next = &next
+		}
+	}
+	if timed && len(o.Chapters) > 0 {
+		d.Kind = "Chapters"
+		now := -1
+		for i, c := range o.Chapters {
+			if c.Start <= at+slack {
+				now = i
+			}
+			d.Links = append(d.Links, playLink{Title: cmp.Or(c.Title, fmt.Sprintf("Chapter %d", i+1)), When: clock(c.Start), Link: d.link("at", secondsText(c.Start))})
+		}
+		if now >= 0 {
+			d.Links[now].Now = true
+		}
+	} else if len(tracks) > 1 {
+		d.Kind = "Parts"
+		for i := range tracks {
+			d.Links = append(d.Links, partLink(i+1))
+		}
+	}
+}
+
+// episodes lists a podcast's episodes, newest first, and plays the one with
+// this ID.
+func (d *player) episodes(n *Node, o *openItem, id string) {
+	d.Kind = "Episodes"
+	if e, ok := n.episode(o, id); ok {
+		d.File, d.At, d.What = o.inos[e.File], "0", e.Title
+	}
+	eps := slices.Clone(o.Episodes)
+	slices.SortStableFunc(eps, func(a, b Episode) int { return cmp.Compare(b.Published, a.Published) })
+	for _, e := range eps {
+		eid := n.catalog.episodeID(o.item, e)
+		l := playLink{Title: e.Title, Link: d.link("episode", eid), Now: eid == id}
+		if e.Published > 0 {
+			l.When = time.UnixMilli(e.Published).Format("2 January 2006")
+		}
+		d.Links = append(d.Links, l)
+	}
+}
+
+// playFile sends the player its audio, and nothing but audio.
+func (s *web) playFile(w http.ResponseWriter, r *http.Request) {
+	it, err := s.n.apps.find(r, nil)
+	id := r.PathValue("file")
+	if err == nil {
+		_, err = s.n.openWhere(r.Context(), it, func(o *openItem) bool { return strings.HasPrefix(mimeType(o.files[id].Name), "audio/") })
+	}
+	if err != nil {
+		s.n.apps.refuse(w, err)
+		return
+	}
+	s.n.apps.serve(w, r, it, id)
+}
+
+func secondsText(s float64) string { return strconv.FormatFloat(s, 'f', -1, 64) }
+
+// clock writes a time in a book like a player does.
+func clock(seconds float64) string {
+	t := int(seconds)
+	if t < 3600 {
+		return fmt.Sprintf("%d:%02d", t/60, t%60)
+	}
+	return fmt.Sprintf("%d:%02d:%02d", t/3600, t/60%60, t%60)
+}

@@ -87,6 +87,9 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.mux.HandleFunc("GET /friends", func(w http.ResponseWriter, r *http.Request) { s.friendsPage(w, "", "") })
 	s.mux.HandleFunc("GET /transfers", func(w http.ResponseWriter, r *http.Request) { s.transfersPage(w, "") })
 	s.mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.settingsPage(w, r, "", "") })
+	s.mux.HandleFunc("GET /play/{id}", s.playPage)
+	s.mux.HandleFunc("GET /play/{id}/cover", s.n.apps.cover)
+	s.mux.HandleFunc("GET /play/{id}/{file}", s.playFile)
 	s.form("/invite", s.invite)
 	s.form("/join", s.join)
 	s.form("/remove", s.remove)
@@ -266,6 +269,7 @@ func (s *web) home(w http.ResponseWriter, r *http.Request) {
 	if d.Query != "" {
 		d.Searched = true
 		d.SearchResults = s.n.SearchAll(r.Context(), d.Query)
+		s.n.playable(d.Results)
 		p.Title = d.Query + ", search results"
 		if d.Own != nil {
 			p.Error = "Your own library couldn't be searched: " + d.Own.Error()

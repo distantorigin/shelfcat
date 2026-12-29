@@ -461,6 +461,7 @@ type Result struct {
 	Mine    bool     // already in our own library
 	Sources []string // "friend/handle", for each place to get it
 	own     string   // our own book's ID, if Mine
+	Play    string   // the ID of its page for playing it, if it has audio
 }
 
 // SearchResults also says how complete the search was.

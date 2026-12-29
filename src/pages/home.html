@@ -8,12 +8,13 @@
 <p>{{.Total}} {{if eq .Total 1}}result{{else}}results{{end}}. {{.Asked}} of {{.Friends}} {{if eq .Friends 1}}friend{{else}}friends{{end}} searched{{if .HasServer}}, plus your own library{{end}}.{{if .Failed}} {{.Failed}} online but didn't answer.{{end}}{{if .More}} Showing the best {{len .Results}}; add another word to narrow it down.{{end}}</p>
 {{$has := .HasServer}}
 <ol>
-{{range .Results}}<li class="book">
+{{range .Results}}{{$title := .Title}}<li class="book">
 <h2>{{.Title}}</h2>
 {{with .Subtitle}}<p>{{.}}</p>{{end}}
 <p>{{with .Author}}By {{.}}{{end}}{{with .Narrator}}, read by {{.}}{{end}}</p>
 {{with .Series}}<p>Series: {{.}}</p>{{end}}
 <p>{{if .Podcast}}Podcast, {{.Episodes}} {{if eq .Episodes 1}}episode{{else}}episodes{{end}}, {{end}}{{with length .Seconds}}{{.}}, {{end}}{{size .Size}}{{if .Mine}}, already in your library{{end}}{{if gt (len .Sources) 1}}, available from more than one place{{end}}</p>
+{{with .Play}}<p><a href="/play/{{.}}" aria-label="Play {{$title}}">Play</a></p>{{end}}
 {{if .Sources}}<form method="post" class="row">
 <input type="hidden" name="token" value="{{$token}}">
 <input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="author" value="{{.Author}}"><input type="hidden" name="narrator" value="{{.Narrator}}"><input type="hidden" name="series" value="{{.Series}}">

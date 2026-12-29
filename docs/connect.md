@@ -72,7 +72,8 @@ To disconnect from a friend later, select **Remove** next to their name. That cu
 ## Get a book
 
 1. Go to **Search** and enter a title, author, narrator, or series.
-2. Select a button next to the book:
+2. Choose what to do with the book:
+   - **Play** opens a page where you can [listen in your browser](listen.md#listen-in-your-browser).
    - **Add to my library** copies it to your Audiobookshelf server. This button appears once you've connected a server.
    - **Download** saves it through your browser. A book with several files arrives as a zip.
 

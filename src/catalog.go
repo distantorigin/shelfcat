@@ -310,14 +310,7 @@ func (n *Node) SearchItems(ctx context.Context, query string, podcasts bool) []*
 		if known := v.byID[it.ID]; known != nil {
 			it = known
 		} else {
-			if r.own != "" {
-				it.sources = append(it.sources, "/"+r.own)
-			}
-			it.sources = append(it.sources, r.Sources...)
-			if len(c.found) >= maxFound {
-				c.found = map[string]*item{}
-			}
-			c.found[it.ID] = it
+			c.remember(it, r)
 		}
 		if !seen[it.ID] {
 			seen[it.ID] = true
@@ -325,6 +318,31 @@ func (n *Node) SearchItems(ctx context.Context, query string, podcasts bool) []*
 		}
 	}
 	return out
+}
+
+// remember lets Item find a search result later. c.mu must be held.
+func (c *catalog) remember(it *item, r *Result) {
+	if r.own != "" {
+		it.sources = append(it.sources, "/"+r.own)
+	}
+	it.sources = append(it.sources, r.Sources...)
+	if len(c.found) >= maxFound {
+		c.found = map[string]*item{}
+	}
+	c.found[it.ID] = it
+}
+
+// playable gives the results that can be played a page to do that on.
+func (n *Node) playable(results []*Result) {
+	c := &n.catalog
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range results {
+		if it := c.newItem(r.Book, itemKey(&r.Book)); it.hasAudio() {
+			c.remember(it, r)
+			r.Play = it.ID
+		}
+	}
 }
 
 // Item finds a book by the ID apps use. hint describes the book if we know

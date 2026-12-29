@@ -2,6 +2,8 @@
 
 Shelfcat can act as an Audiobookshelf server for phone and tablet apps. The app then shows your own books and your friends' books in one library.
 
+To try a book without an app, you can [listen in your browser](#listen-in-your-browser).
+
 ## Before you start
 
 - [Install Shelfcat](install.md), and connect it to your server or a friend.
@@ -38,6 +40,18 @@ The app can't do these things through Shelfcat:
 - Add books to your Audiobookshelf server
 - Use collections or playlists
 - Convert files that your device can't play
+
+## Listen in your browser
+
+1. In Shelfcat, go to **Search** and look for a book or podcast.
+2. Select **Play**. For a podcast, then choose an episode.
+3. To jump to another place, select a chapter or part, or drag the player's slider.
+
+The browser is handy for short listening, but the app is better for whole books:
+
+- The page doesn't remember your place.
+- If a book has several files, playing stops at the end of each one. Select **Next** to carry on.
+- Some browsers can't play some kinds of file, such as WMA.
 
 ## Listen away from home
 

@@ -1,0 +1,13 @@
+{{define "play"}}{{template "top" .}}{{if .Data}}{{with .Data}}
+<h1>{{.Title}}</h1>
+{{if .Cover}}<p><img class="cover" src="/play/{{.ID}}/cover" alt=""></p>{{end}}
+{{with .Author}}<p>By {{.}}</p>{{end}}{{with .Narrator}}<p>Read by {{.}}</p>{{end}}
+{{if .File}}{{with .What}}<p>Playing: <strong>{{.}}</strong></p>{{end}}
+<audio controls autoplay src="/play/{{.ID}}/{{.File}}#t={{.At}}" aria-label="{{.Title}}"></audio>
+{{with .Next}}<p><a href="{{.Link}}">Next: {{.Title}}</a>. Playing stops at the end of each part.</p>{{end}}
+<p>This page doesn't remember your place. To keep it, <a href="/apps">listen in an Audiobookshelf app</a>. If nothing plays, your browser may not support this kind of file.</p>
+{{else}}<p>Choose an episode to play.</p>{{end}}
+{{if .Links}}<h2>{{.Kind}}</h2>
+<ol>{{range .Links}}<li><a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Title}}</a>{{with .When}} ({{.}}){{end}}</li>
+{{end}}</ol>{{end}}
+{{end}}{{else}}<h1>Play</h1><p><a href="/">Search</a></p>{{end}}{{template "bottom"}}{{end}}
