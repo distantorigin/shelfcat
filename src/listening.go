@@ -1,0 +1,499 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Everyone who logs in with an app has their place kept here, on the Shelfcat
+// they connect to. Friends whose books they play don't store any of it.
+
+// Progress is how far someone is in a book or a podcast episode.
+type Progress struct {
+	Item     string // the ID apps use
+	Episode  string `json:",omitempty"`
+	Book     Book   // to find the book again, and to show it while nobody has it
+	EpTitle  string `json:",omitempty"`
+	Duration float64
+	Current  float64
+	Part     float64 // 0 to 1
+	Finished bool    `json:",omitempty"`
+	Hidden   bool    `json:",omitempty"` // from "Continue listening"
+
+	EbookAt   any     `json:",omitempty"`
+	EbookPart float64 `json:",omitempty"`
+
+	Updated, Started int64 // Unix milliseconds
+	Ended            int64 `json:",omitempty"`
+
+	// The value of Updated when our own Audiobookshelf last had the same
+	// place, and the ID it has there. If it's gone from there and hasn't
+	// moved here since, someone discarded it there.
+	Synced   int64  `json:",omitempty"`
+	SyncedAs string `json:",omitempty"`
+}
+
+func progressKey(item, episode string) string {
+	if episode == "" {
+		return item
+	}
+	return item + "-" + episode
+}
+
+type Bookmark struct {
+	LibraryItemID string  `json:"libraryItemId"`
+	Title         string  `json:"title"`
+	Time          float64 `json:"time"`
+	CreatedAt     int64   `json:"createdAt"`
+}
+
+// Listener is what we remember about one login.
+type Listener struct {
+	Progress  map[string]*Progress
+	Bookmarks []Bookmark
+	Days      map[string]float64 // seconds listened, by date
+	Books     map[string]heard   // and by item
+	Dropped   map[string]int64   `json:",omitempty"` // when places were discarded, by key
+	Offline   []heard            // recent sessions reported by apps that were offline
+}
+
+type heard struct {
+	ID, Title, Author string
+	Seconds           float64
+}
+
+// listeners is saved to listening.json.
+type listeners struct {
+	dir string
+
+	mu    sync.Mutex
+	by    map[string]*Listener // by login ID
+	dirty bool
+	moved bool // since the last sync with our own Audiobookshelf
+}
+
+func loadListeners(dir string) (*listeners, error) {
+	l := &listeners{dir: dir, by: map[string]*Listener{}}
+	b, err := readFile(filepath.Join(dir, "listening.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return l, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &l.by)
+	}
+	if err != nil {
+		return nil, errors.New("reading saved places: " + err.Error())
+	}
+	return l, nil
+}
+
+func (l *listeners) save() error {
+	l.mu.Lock()
+	if !l.dirty {
+		l.mu.Unlock()
+		return nil
+	}
+	b, err := json.Marshal(l.by)
+	l.dirty = false
+	l.mu.Unlock()
+	if err == nil {
+		err = writeJSON(l.dir, "listening.json", json.RawMessage(b))
+	}
+	if err != nil {
+		l.mu.Lock()
+		l.dirty = true
+		l.mu.Unlock()
+	}
+	return err
+}
+
+// with runs fn on a login's record, with everything locked.
+func (l *listeners) with(login string, fn func(*Listener)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.by[login]
+	if r == nil {
+		r = &Listener{}
+		l.by[login] = r
+	}
+	if r.Progress == nil {
+		r.Progress = map[string]*Progress{}
+	}
+	if r.Days == nil {
+		r.Days = map[string]float64{}
+	}
+	if r.Books == nil {
+		r.Books = map[string]heard{}
+	}
+	if r.Dropped == nil {
+		r.Dropped = map[string]int64{}
+	}
+	fn(r)
+}
+
+func (l *listeners) change(login string, fn func(*Listener)) {
+	l.with(login, func(r *Listener) {
+		fn(r)
+		l.dirty, l.moved = true, true
+	})
+}
+
+func (l *listeners) forget(login string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.by, login)
+	l.dirty = true
+}
+
+// all returns a copy of someone's progress, latest first.
+func (l *listeners) all(login string) []Progress {
+	out := []Progress{}
+	l.with(login, func(r *Listener) {
+		for _, p := range r.Progress {
+			out = append(out, *p)
+		}
+	})
+	slices.SortFunc(out, func(a, b Progress) int { return cmp.Compare(b.Updated, a.Updated) })
+	return out
+}
+
+func (l *listeners) get(login, item, episode string) (p Progress, ok bool) {
+	l.with(login, func(r *Listener) {
+		if q := r.Progress[progressKey(item, episode)]; q != nil {
+			p, ok = *q, true
+		}
+	})
+	return p, ok
+}
+
+// progressUpdate is what apps send. Fields that are left out don't change.
+type progressUpdate struct {
+	LibraryItemID, EpisodeID  string
+	Duration, CurrentTime     *float64
+	Progress, EbookProgress   *float64
+	IsFinished                *bool
+	HideFromContinueListening *bool
+	EbookLocation             any
+	LastUpdate                int64
+	StartedAt, FinishedAt     int64
+}
+
+const placesEvery = 10 * time.Second
+
+const finishedWithin = 10 // seconds from the end
+
+// apply follows the same rules as Audiobookshelf.
+func (p *Progress) apply(u progressUpdate, now int64) {
+	if p.Started == 0 {
+		p.Started = cmp.Or(u.StartedAt, now)
+	}
+	if u.Duration != nil && *u.Duration > 0 {
+		p.Duration = clampSeconds(*u.Duration)
+	}
+	before := p.Current
+	switch {
+	case u.IsFinished != nil && *u.IsFinished && !p.Finished:
+		p.Finished, p.Ended = true, cmp.Or(u.FinishedAt, now)
+		if u.CurrentTime != nil {
+			p.Current = clampSeconds(*u.CurrentTime)
+		}
+	case u.IsFinished != nil && !*u.IsFinished && p.Finished:
+		p.Finished, p.Ended, p.Current = false, 0, 0
+	case u.CurrentTime != nil:
+		p.Current = clampSeconds(*u.CurrentTime)
+		if p.Current != before {
+			p.Hidden = false
+			nearEnd := p.Duration > 0 && p.Duration-p.Current < finishedWithin
+			if nearEnd && !p.Finished {
+				p.Finished, p.Ended = true, now
+			} else if !nearEnd && u.IsFinished == nil {
+				p.Finished, p.Ended = false, 0
+			}
+		}
+	}
+	if u.HideFromContinueListening != nil {
+		p.Hidden = *u.HideFromContinueListening
+	}
+	if u.EbookLocation != nil {
+		p.EbookAt = u.EbookLocation
+	}
+	if u.EbookProgress != nil {
+		p.EbookPart = max(0, min(*u.EbookProgress, 1))
+	}
+	switch {
+	case p.Finished:
+		p.Part = 1
+	case p.Duration > 0:
+		p.Part = min(p.Current/p.Duration, 1)
+	case u.Progress != nil:
+		p.Part = max(0, min(*u.Progress, 1))
+	}
+	p.Updated = now
+	if u.LastUpdate > 0 && u.LastUpdate < now {
+		p.Updated = u.LastUpdate
+	}
+}
+
+func (p *Progress) started() bool { return p.Current > 0 || p.EbookPart > 0 }
+
+// forApps is a progress record as Audiobookshelf sends it.
+func (p *Progress) forApps(login string) obj {
+	o := obj{
+		"id": progressKey(p.Item, p.Episode), "userId": login, "libraryItemId": p.Item, "episodeId": nil,
+		"mediaItemId": cmp.Or(p.Episode, p.Item), "mediaItemType": "book",
+		"duration": p.Duration, "progress": p.Part, "currentTime": p.Current, "isFinished": p.Finished,
+		"hideFromContinueListening": p.Hidden, "ebookLocation": p.EbookAt, "ebookProgress": p.EbookPart,
+		"lastUpdate": p.Updated, "startedAt": p.Started, "finishedAt": nil,
+	}
+	if p.Episode != "" {
+		o["episodeId"], o["mediaItemType"] = p.Episode, "podcastEpisode"
+	}
+	if p.Ended > 0 {
+		o["finishedAt"] = p.Ended
+	}
+	return o
+}
+
+// listened adds to someone's statistics.
+func (r *Listener) listened(it *item, seconds float64, at time.Time) {
+	seconds = min(clampSeconds(seconds), 24*3600)
+	if seconds == 0 {
+		return
+	}
+	r.Days[at.Format(time.DateOnly)] += seconds
+	h := r.Books[it.ID]
+	r.Books[it.ID] = heard{ID: it.ID, Title: it.Title, Author: it.Author, Seconds: h.Seconds + seconds}
+}
+
+// ---- Keeping in step with our own Audiobookshelf ----
+
+// keepPlaces saves places as they change. If the user our API key belongs to
+// also has a login here with the same name, it also keeps that person's place
+// the same in both. That's how adding a book to the library carries over
+// where they were.
+func (n *Node) keepPlaces(ctx context.Context) {
+	t := time.NewTicker(placesEvery)
+	defer t.Stop()
+	var synced time.Time
+	var lastIdx *index
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if err := n.places.save(); err != nil {
+			n.logf("saving places: %v", err)
+		}
+		if st := n.state(); st.Server == nil || !st.Apps.On {
+			continue
+		}
+		_, idx, err := n.lib.index(ctx)
+		if err != nil {
+			continue
+		}
+		n.places.mu.Lock()
+		moved := n.places.moved
+		n.places.moved = false
+		n.places.mu.Unlock()
+		inUse := time.Since(time.UnixMilli(n.apps.used.Load())) < 2*time.Minute
+		if !moved && !inUse && idx == lastIdx && time.Since(synced) < 5*time.Minute {
+			continue
+		}
+		if err := n.syncPlaces(ctx); err != nil {
+			n.logf("syncing places: %v", err)
+			n.places.mu.Lock()
+			n.places.moved = n.places.moved || moved
+			n.places.mu.Unlock()
+			continue
+		}
+		synced, lastIdx = time.Now(), idx
+	}
+}
+
+// discard forgets a place, and remembers that so that syncing doesn't bring
+// it back.
+func (r *Listener) discard(key string, now time.Time) {
+	if r.Progress[key] != nil {
+		delete(r.Progress, key)
+		r.Dropped[key] = now.UnixMilli()
+	}
+}
+
+// syncPlaces copies whichever place is newer, book by book. Places discarded
+// on one side are discarded on the other.
+func (n *Node) syncPlaces(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	srv, idx, err := n.lib.index(ctx)
+	if err != nil {
+		return err
+	}
+	type absProgress struct {
+		ID                       string
+		LibraryItemID, EpisodeID string
+		Duration, CurrentTime    float64
+		IsFinished               bool
+		LastUpdate, StartedAt    int64
+		FinishedAt               int64
+	}
+	var me struct {
+		Username      string
+		MediaProgress []absProgress
+	}
+	if err := srv.getJSON(ctx, "/api/me", &me); err != nil {
+		return err
+	}
+	login := n.state().Apps.byName(me.Username)
+	if login == nil {
+		return nil
+	}
+
+	own := map[string]Book{} // item ID to our book
+	for _, b := range idx.books {
+		if !b.Podcast {
+			own[n.catalog.id("item", itemKey(&b))] = b
+		}
+	}
+	theirs := map[string]absProgress{}
+	for _, p := range me.MediaProgress {
+		if p.EpisodeID == "" {
+			theirs[p.LibraryItemID] = p
+		}
+	}
+	type push struct {
+		id string
+		p  Progress
+	}
+	var pushes []push
+	var drops []string // IDs of places in Audiobookshelf
+	n.places.with(login.ID, func(r *Listener) {
+		for id, b := range own {
+			here, there := r.Progress[id], theirs[b.ID]
+			const slack = 1000 // ms; so rounding doesn't make copies go in circles
+			gone, dropped := r.Dropped[id]
+			if dropped && (here != nil || there.LastUpdate == 0 || there.LastUpdate > gone+slack) {
+				delete(r.Dropped, id) // done, or it was started again since
+				dropped = false
+				n.places.dirty = true
+			}
+			switch {
+			case dropped:
+				drops = append(drops, there.ID)
+			case here != nil && there.LastUpdate == 0 && here.SyncedAs == b.ID && here.Updated <= here.Synced:
+				delete(r.Progress, id)
+				n.places.dirty = true
+			case there.LastUpdate > 0 && (here == nil || there.LastUpdate > here.Updated+slack):
+				p := Progress{Item: id, Book: b}
+				if here != nil {
+					p = *here
+				}
+				p.Duration, p.Current, p.Finished = there.Duration, there.CurrentTime, there.IsFinished
+				p.Updated, p.Started, p.Ended = there.LastUpdate, there.StartedAt, there.FinishedAt
+				p.Part = 0
+				if p.Finished {
+					p.Part = 1
+				} else if p.Duration > 0 {
+					p.Part = min(p.Current/p.Duration, 1)
+				}
+				p.Synced, p.SyncedAs = p.Updated, b.ID
+				r.Progress[id] = &p
+				n.places.dirty = true
+			case here != nil && here.Updated > there.LastUpdate+slack && (here.Current > 0 || here.Finished):
+				pushes = append(pushes, push{b.ID, *here})
+			}
+		}
+	})
+	for _, id := range drops {
+		res, err := srv.do(ctx, "DELETE", "/api/me/progress/"+url.PathEscape(id), nil, nil)
+		if err != nil {
+			return err
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNotFound {
+			return errors.New("Audiobookshelf didn't discard a place: " + res.Status)
+		}
+	}
+	for _, u := range pushes {
+		body := obj{
+			"duration": u.p.Duration, "currentTime": u.p.Current, "progress": u.p.Part, "isFinished": u.p.Finished,
+			"lastUpdate": u.p.Updated, "startedAt": u.p.Started,
+		}
+		if u.p.Ended > 0 {
+			body["finishedAt"] = u.p.Ended
+		}
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		res, err := srv.do(ctx, "PATCH", "/api/me/progress/"+url.PathEscape(u.id), http.Header{"Content-Type": {"application/json"}}, bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return errors.New("Audiobookshelf didn't take a place: " + res.Status)
+		}
+		n.places.with(login.ID, func(r *Listener) {
+			if p := r.Progress[u.p.Item]; p != nil {
+				p.Synced, p.SyncedAs = u.p.Updated, u.id
+				n.places.dirty = true
+			}
+		})
+	}
+	return nil
+}
+
+// ---- Logins ----
+
+// Apps is the settings for Audiobookshelf apps.
+type Apps struct {
+	On     bool     `json:",omitempty"`
+	Logins []*Login `json:",omitempty"`
+}
+
+// Login lets one person use us from an app. The password is long and random,
+// so a plain hash of it is safe to keep.
+type Login struct {
+	ID   string
+	Name string
+	Hash []byte
+}
+
+func (a *Apps) byName(name string) *Login {
+	for _, l := range a.Logins {
+		if strings.EqualFold(l.Name, name) {
+			return l
+		}
+	}
+	return nil
+}
+
+func (a *Apps) byID(id string) *Login {
+	for _, l := range a.Logins {
+		if l.ID == id {
+			return l
+		}
+	}
+	return nil
+}
+
+func (r *Listener) dayTotals() (total float64, days map[string]float64) {
+	days = maps.Clone(r.Days)
+	for _, s := range days {
+		total += s
+	}
+	return total, days
+}

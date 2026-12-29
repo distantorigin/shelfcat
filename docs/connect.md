@@ -1,0 +1,107 @@
+# Connect servers and friends
+
+Connect Shelfcat to your Audiobookshelf server and your friends, then choose what you share.
+
+## Connect your Audiobookshelf server
+
+If you don't have a server, skip this section. You can still search friends' books and download them.
+
+You need to be an admin of the Audiobookshelf server, because only admins can make API keys. An API key works like a password that lets Shelfcat use your server.
+
+### Make an API key
+
+1. In Audiobookshelf, go to **Settings > API Keys**.
+2. Select **Add API Key**.
+3. Enter a name, such as `Shelfcat`.
+4. Leave **Expires in (seconds)** empty, so that the key keeps working.
+5. Under **Act on behalf of user**, select a user. Friends can find and download everything that user can see. To hold some books back, [make a separate user first](#limit-what-you-share).
+6. Make sure **Enable** is on, and create the key.
+7. Copy the key right away. Audiobookshelf only shows it once.
+
+### Give Shelfcat the key
+
+1. In Shelfcat, go to **Settings**.
+2. Under **Your Audiobookshelf**, enter your server's [address](#find-the-address-to-enter).
+3. Paste the key.
+4. Select **Connect**.
+
+Shelfcat then says it's connected. A large library can take a few minutes to show up for friends.
+
+### Find the address to enter
+
+Enter an address that works from the computer running Shelfcat. That computer may not be the one your browser is on.
+
+| Where Audiobookshelf is | Address |
+| --- | --- |
+| Same computer as Shelfcat | `http://localhost:13378` |
+| Same computer, with Shelfcat in Docker | `http://host.docker.internal:13378` |
+| Another computer or NAS on your network | That machine's address, such as `http://192.168.1.30:13378` |
+| Behind your own domain | The domain, such as `https://books.example.com` |
+| Another network, through Tailscale | Its Tailscale address, such as `http://100.101.102.103:13378` |
+
+- **Port:** Audiobookshelf normally uses port 13378. If yours uses a different one, enter that instead.
+- **Path:** If you open Audiobookshelf at a path such as `/audiobookshelf`, include the path but nothing after it.
+- **HTTPS:** If your browser changes the address from `http://` to `https://`, enter the `https://` one.
+- **Tailscale:** To use a Tailscale address, install Tailscale on the computer running Shelfcat. With Docker, install it on the server itself. Shelfcat's own **Connect to Tailscale** setting isn't enough, because it only lets your devices reach Shelfcat.
+
+> [!WARNING]
+> If Shelfcat reaches your server over the internet, use an `https://` address or Tailscale. With plain `http://`, other people could read your API key.
+
+## Connect a friend
+
+Both of you need Shelfcat, and it has to be running on both computers. Only one of you makes a code. Friends don't need accounts on each other's Audiobookshelf servers.
+
+### Invite someone
+
+1. In Shelfcat, go to **Friends**.
+2. Under **Invite a friend**, enter a name for them. Only you see it.
+3. Select **Make invite code**.
+4. Send them the code privately. The first person to use it becomes your friend in Shelfcat.
+
+A code works once and expires after a day.
+
+### Accept an invite
+
+1. In your own Shelfcat, go to **Friends**.
+2. Under **Enter a code you were sent**, paste the whole code. It starts with `shelfcat:`.
+3. Enter a name for your friend. Only you see it.
+4. Select **Connect**.
+
+To disconnect from a friend later, select **Remove** next to their name. That cuts them off immediately, including any downloads in progress.
+
+## Get a book
+
+1. Go to **Search** and enter a title, author, narrator, or series.
+2. Select a button next to the book:
+   - **Add to my library** copies it to your Audiobookshelf server. This button appears once you've connected a server.
+   - **Download** saves it through your browser. A book with several files arrives as a zip.
+
+You can follow added books under **Transfers**. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
+
+If you have several book or podcast libraries, go to **Settings** and use **Add books to** and **Add podcasts to** to choose where added ones go.
+
+Shelfcat can only search friends who also run Shelfcat. An account on someone's Audiobookshelf server isn't enough.
+
+## Limit what you share
+
+Friends can find and download everything that the API key's user can see. To share only some libraries:
+
+1. In Audiobookshelf, add a user who has access to only those libraries.
+2. Give that user permission to download.
+3. If you want to add friends' books to your library, give the user permission to upload too.
+4. [Make an API key](#make-an-api-key) for that user.
+5. In Shelfcat, go to **Settings** and paste the new key under **Your Audiobookshelf**.
+6. Select **Connect**, or **Save** if you were already connected. Until you do, Shelfcat keeps using the old key.
+
+## Share with friends of friends
+
+Two options in **Settings** control this. Select **Save** after changing either one.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **See books from friends of friends** | On | Your searches also reach your friends' friends, if they chose to share that way |
+| **Share my books with friends of friends** | Off | People your friends know can find and download the books you share, even though you never invited them |
+
+The friend in the middle passes searches and books along, so the people at each end don't learn who the other is. While **See books from friends of friends** is on, your Shelfcat also passes searches and books along for your friends. That uses some of your internet connection, but doesn't share your own books.
+
+Searches go one step past your friends. Your friends' friends can't pass them on.

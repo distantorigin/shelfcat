@@ -1,0 +1,31 @@
+{{define "home"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
+<h1>Search everyone's books</h1>
+<form action="/" role="search">
+<label for="q">Title, author, narrator or series</label>
+<div class="row"><input id="q" name="q" type="search" maxlength="200" value="{{.Query}}"{{if not .Searched}} autofocus{{end}}><button>Search</button></div>
+</form>
+{{if .Searched}}
+<p>{{.Total}} {{if eq .Total 1}}result{{else}}results{{end}}. {{.Asked}} of {{.Friends}} {{if eq .Friends 1}}friend{{else}}friends{{end}} searched{{if .HasServer}}, plus your own library{{end}}.{{if .Failed}} {{.Failed}} online but didn't answer.{{end}}{{if .More}} Showing the best {{len .Results}}; add another word to narrow it down.{{end}}</p>
+{{$has := .HasServer}}
+<ol>
+{{range .Results}}<li class="book">
+<h2>{{.Title}}</h2>
+{{with .Subtitle}}<p>{{.}}</p>{{end}}
+<p>{{with .Author}}By {{.}}{{end}}{{with .Narrator}}, read by {{.}}{{end}}</p>
+{{with .Series}}<p>Series: {{.}}</p>{{end}}
+<p>{{if .Podcast}}Podcast, {{.Episodes}} {{if eq .Episodes 1}}episode{{else}}episodes{{end}}, {{end}}{{with length .Seconds}}{{.}}, {{end}}{{size .Size}}{{if .Mine}}, already in your library{{end}}{{if gt (len .Sources) 1}}, available from more than one place{{end}}</p>
+{{if .Sources}}<form method="post" class="row">
+<input type="hidden" name="token" value="{{$token}}">
+<input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="author" value="{{.Author}}"><input type="hidden" name="narrator" value="{{.Narrator}}"><input type="hidden" name="series" value="{{.Series}}">
+{{if .Podcast}}<input type="hidden" name="podcast" value="1"><input type="hidden" name="episodes" value="{{.Episodes}}">{{end}}
+{{range .Sources}}<input type="hidden" name="source" value="{{.}}">{{end}}
+{{if and $has (not .Mine)}}<button formaction="/add" aria-label="Add {{.Title}} to my library">Add to my library</button>{{end}}
+<button formaction="/download" aria-label="Download {{.Title}}">Download</button>
+</form>{{end}}
+</li>
+{{end}}</ol>
+{{else}}
+{{if .Friends}}<p>{{.Online}} of {{.Friends}} {{if eq .Friends 1}}friend{{else}}friends{{end}} online.</p>
+{{else}}<p>You haven't added any friends yet. <a href="/friends">Invite someone, or enter a code you were sent.</a></p>{{end}}
+{{if not .HasServer}}<p><a href="/settings">Connect your Audiobookshelf</a> to share your books and add new ones to it.</p>{{end}}
+{{end}}{{end}}{{template "bottom"}}{{end}}

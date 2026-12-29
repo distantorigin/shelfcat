@@ -1,0 +1,39 @@
+{{define "top"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{{.Title}} - Shelfcat</title>
+<style>
+:root { color-scheme: light dark }
+body { font: 1.0625rem/1.55 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1rem }
+nav ul { display: flex; flex-wrap: wrap; gap: 1.25rem; padding: 0; margin: 0 0 1.5rem; list-style: none }
+h1 { line-height: 1.2 }
+h2, h3 { font-size: 1.2rem; margin: 0 }
+form + h2, ul + h2, p + h2 { margin-top: 2rem }
+ol, .plain { padding: 0; list-style: none }
+.book { padding: 1rem 0; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent) }
+.book p { margin: .15rem 0 }
+label { display: block; margin: .75rem 0 .25rem }
+input, textarea, select, button { font: inherit; padding: .5rem .7rem; box-sizing: border-box; max-width: 100% }
+input, textarea, select { width: 26rem }
+.check { display: flex; align-items: center; gap: .6rem } .check input { width: auto } .check label { margin: .5rem 0 }
+textarea { word-break: break-all }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 }
+.note, .bad { padding: .75rem 1rem; border: 2px solid; border-radius: .4rem }
+.note { border-color: #2a8a4a } .bad { border-color: #c4372b }
+</style>
+</head>
+<body>
+{{if not .Out}}<nav aria-label="Main"><ul>
+<li><a href="/">Search</a></li><li><a href="/transfers">Transfers</a></li><li><a href="/friends">Friends</a></li><li><a href="/apps">Apps</a></li><li><a href="/settings">Settings</a></li>
+</ul></nav>{{end}}
+<main>
+{{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{with .Notice}}<p class="note" role="status">{{.}}</p>{{end}}
+{{end}}
+
+{{define "bottom"}}</main>
+</body>
+</html>
+{{end}}

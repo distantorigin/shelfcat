@@ -1,0 +1,21 @@
+{{define "newlogin"}}<label for="uname">Username</label><input id="uname" name="name" required maxlength="50" autocomplete="username" value="{{.Name}}">
+<label for="newpw">{{if .Name}}New password{{else}}Password{{end}}</label><input id="newpw" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="pwhelp">
+<p id="pwhelp">At least 8 characters.</p>
+<label for="again">Same password again</label><input id="again" name="again" type="password" required autocomplete="new-password">{{end}}
+
+{{define "setup"}}{{template "top" .}}
+<h1>Welcome to Shelfcat</h1>
+<p>Choose a username and password for this page. You'll use them to sign in here, and nobody else needs them.</p>
+<form method="post" action="/setup"><input type="hidden" name="token" value="{{.Token}}">
+{{template "newlogin" .Data}}
+<div class="row"><button>Continue</button></div></form>
+{{template "bottom"}}{{end}}
+
+{{define "login"}}{{template "top" .}}{{with .Data}}
+<h1>Sign in to Shelfcat</h1>
+<form method="post" action="/login"><input type="hidden" name="next" value="{{.Next}}">
+<label for="uname">Username</label><input id="uname" name="name" required autocomplete="username" value="{{.Name}}" autofocus>
+<label for="pw">Password</label><input id="pw" name="password" type="password" required autocomplete="current-password">
+<div class="row"><button>Sign in</button></div></form>
+<p>Forgot it? On the computer running Shelfcat, run <strong>shelfcat reset-login</strong>, then reload this page to choose a new one. If you used the Windows installer, open <strong>Forgot Shelfcat password</strong> from the Start menu instead.</p>
+{{end}}{{template "bottom"}}{{end}}

@@ -1,0 +1,25 @@
+# An example for running Shelfcat on a server. Change it to suit yours.
+#
+#   docker compose up -d
+#
+# Then open http://YOUR-SERVER'S-IP-ADDRESS:13390 right away and choose a
+# username and password. Until you do, anyone on your network could.
+services:
+  shelfcat:
+    build: .
+    image: shelfcat
+    container_name: shelfcat
+    restart: unless-stopped
+    ports:
+      - "13390:13390" # Shelfcat's page
+      - "13391:13391" # Audiobookshelf apps, once you turn that on
+    volumes:
+      - shelfcat:/data # keys, friends and saved places
+    extra_hosts:
+      # If your Audiobookshelf runs on this same server, its address for
+      # Shelfcat is http://host.docker.internal:13378
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  shelfcat:
+    name: shelfcat # so that renaming this folder doesn't lose it

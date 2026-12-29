@@ -1,0 +1,25 @@
+# Privacy and security
+
+## What Shelfcat protects
+
+- **Connections:** Traffic between friends is end-to-end encrypted. Relays that pass it along can't read it.
+- **Who can connect:** Only people you invite can connect. Each invite code works once and expires after a day.
+- **What friends can do:** They can search and download the books you share. They never see your API key.
+- **Shelfcat's page:** It needs your username and password. Other devices can only open it if you run Shelfcat on a server or connect it to Tailscale.
+- **Names:** Search results don't say who has a book, and the names you give friends stay on your computer.
+
+Removing a friend cuts them off immediately, including downloads in progress.
+
+## What others can see
+
+- **Your IP address:** Friends can see it, unless you select **Hide my IP address from friends** in **Settings**, select **Save**, and [restart Shelfcat](install.md#start-and-stop-shelfcat). Everything then goes through relays, which is slower. The relay can always see your address.
+- **Your searches:** A friend's computer receives your searches and knows they came from you. Shelfcat doesn't record them, but someone could change their copy so that it does.
+- **Friends of friends:** While **See books from friends of friends** is on, which is the default, your searches also reach the ones who share that way. They can tell which friend passed a search along, but not that you sent it.
+- **What you play:** When you play a friend's book, their computer can see which parts of which files you fetch.
+- **Who has a book:** Search results don't say, but someone determined could work it out.
+- **Friends in common:** All your friends see the same Shelfcat address for you. Two of them comparing notes could tell that they both know you.
+- **Tailscale:** If you connect Shelfcat to it, Tailscale knows about that machine, like any other of yours. It can't read your traffic, and Shelfcat doesn't send it logs.
+
+## Protect your keys
+
+Keep `state.json` private. It holds your keys and your Audiobookshelf API key, and anyone who copies it can pretend to be you. To find it, see [Files](reference.md#files).

@@ -1,0 +1,12 @@
+# Runs Shelfcat on a Linux server without Docker. docs/install.md says how.
+[Unit]
+Description=Shelfcat
+
+[Service]
+Environment=SHELFCAT_LISTEN=0.0.0.0 SHELFCAT_SERVICE=1
+ExecStart=%h/.local/bin/shelfcat up
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

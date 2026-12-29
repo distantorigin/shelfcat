@@ -1,0 +1,586 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The catalogue is everyone's books as one library, for Audiobookshelf apps
+// to browse. It holds what our own library and the friends who are online
+// have, with copies of the same book combined.
+
+// item is one book in the catalogue, however many places have it.
+type item struct {
+	ID string // what apps know it by; the same wherever the book comes from
+	Book
+	sort    string   // normal title
+	sources []string // "friend/handle", or "/id" for our own library
+	series  string
+	number  string // position in the series
+	authors []string
+}
+
+func (it *item) hasAudio() bool { return it.Podcast || it.Seconds > 0 || it.Ebook == "" }
+
+type catalog struct {
+	secret []byte
+
+	mu      sync.Mutex
+	lists   map[string]*friendList
+	view    *view
+	found   map[string]*item // seen in searches but not in the view
+	details map[string]*openItem
+	covers  coverCache
+}
+
+type friendList struct {
+	books   []Book
+	tag     string
+	due     time.Time
+	loading chan struct{} // closed when the load in progress ends; nil if none
+	version int           // goes up when books change
+}
+
+const (
+	listLifetime = 10 * time.Minute
+	maxList      = 50000 // books from one friend
+	maxListBytes = 48 << 20
+	maxFound     = 5000
+)
+
+func decodeBooks(r io.Reader) ([]Book, error) {
+	d := json.NewDecoder(r)
+	if t, err := d.Token(); err != nil || t != json.Delim('[') {
+		return nil, errors.New("not a list")
+	}
+	var out []Book
+	for d.More() && len(out) < maxList {
+		var b Book
+		if err := d.Decode(&b); err != nil {
+			return nil, err
+		}
+		if b.tidy(); b.ID != "" && b.Title != "" {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+// id makes the ID that apps use for something. Being keyed, IDs can't be
+// guessed by someone who only knows a title.
+func (c *catalog) id(kind, key string) string {
+	mac := hmac.New(sha256.New, c.secret)
+	mac.Write([]byte(kind + "\x00" + key))
+	h := hex.EncodeToString(mac.Sum(nil)[:16])
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+// itemKey is like Book.key, but doesn't change when a podcast gets a new
+// episode.
+func itemKey(b *Book) string {
+	if b.Podcast {
+		return "podcast|" + normal(b.Title) + "|" + normal(b.Author)
+	}
+	return b.key()
+}
+
+func (c *catalog) newItem(b Book, key string) *item {
+	it := &item{ID: c.id("item", key), Book: b, sort: normal(b.Title)}
+	first, _, _ := strings.Cut(b.Series, ", ")
+	it.series = seriesName(first)
+	if it.series != first {
+		it.number = first[len(it.series)+2:]
+	}
+	for _, a := range strings.Split(b.Author, ", ") {
+		if a != "" {
+			it.authors = append(it.authors, a)
+		}
+	}
+	it.Book.ID = ""
+	return it
+}
+
+// ---- The combined view ----
+
+type view struct {
+	made   string  // what it was made from
+	items  []*item // by title
+	byID   map[string]*item
+	mu     sync.Mutex
+	sorted map[string][]*item // the same in other orders, made when needed
+}
+
+// View returns the current catalogue, refreshing lists that are due in the
+// background. It waits, but not for long, for friends it knows nothing about.
+func (n *Node) View(ctx context.Context) *view {
+	c := &n.catalog
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	_, own, _ := n.lib.index(ctx)
+	friends := n.friendsOnline()
+	var wait []chan struct{}
+	c.mu.Lock()
+	for _, f := range friends {
+		l := c.lists[f.Name]
+		if l == nil {
+			l = &friendList{}
+			c.lists[f.Name] = l
+		}
+		if l.loading == nil && time.Now().After(l.due) {
+			l.loading = make(chan struct{})
+			go n.loadList(f.Name, l, l.tag)
+		}
+		if l.loading != nil && l.version == 0 {
+			wait = append(wait, l.loading)
+		}
+	}
+	c.mu.Unlock()
+	for _, w := range wait {
+		select {
+		case <-w:
+		case <-ctx.Done():
+		}
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var made strings.Builder
+	if own != nil {
+		made.WriteString(own.tag())
+	}
+	// Someone may have been removed while we waited.
+	friends = slices.DeleteFunc(friends, func(f *Friend) bool { return c.lists[f.Name] == nil })
+	for _, f := range friends {
+		l := c.lists[f.Name]
+		fmt.Fprintf(&made, "\n%s %s %d %q", f.Name, f.Theirs, l.version, l.tag)
+	}
+	if c.view != nil && c.view.made == made.String() {
+		return c.view
+	}
+	v := &view{made: made.String(), byID: map[string]*item{}, sorted: map[string][]*item{}}
+	add := func(source string, books []Book) {
+		for _, b := range books {
+			key := itemKey(&b)
+			it := c.newItem(b, key)
+			if old := v.byID[it.ID]; old != nil {
+				it.merge(old)
+			}
+			it.sources = append(it.sources, source+"/"+b.ID)
+			v.byID[it.ID] = it
+		}
+	}
+	if own != nil {
+		add("", own.books)
+	}
+	for _, f := range friends {
+		add(f.Name, c.lists[f.Name].books)
+	}
+	v.items = slices.Collect(maps.Values(v.byID))
+	slices.SortFunc(v.items, byTitle)
+	c.view = v
+	return v
+}
+
+// merge takes over from an item for the same book that was found earlier.
+func (it *item) merge(old *item) {
+	it.sources = old.sources
+	added := max(it.Added, old.Added)
+	cover := it.Cover || old.Cover
+	ebook := cmp.Or(old.Ebook, it.Ebook)
+	if !it.Podcast || old.Episodes >= it.Episodes {
+		it.Book = old.Book
+	}
+	it.Added, it.Cover, it.Ebook = added, cover, ebook
+}
+
+func byTitle(a, b *item) int {
+	return cmp.Or(strings.Compare(a.sort, b.sort), strings.Compare(a.ID, b.ID))
+}
+
+func (n *Node) loadList(name string, l *friendList, tag string) {
+	ctx, cancel := context.WithTimeout(n.ctx, 5*time.Minute)
+	defer cancel()
+	books, newTag, err := n.booksOf(ctx, name, tag)
+	c := &n.catalog
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	close(l.loading)
+	l.loading = nil
+	l.due = time.Now().Add(listLifetime)
+	switch {
+	case errors.Is(err, errNotModified):
+	case err != nil:
+		n.logf("listing %s's books: %v", name, err)
+		l.due = time.Now().Add(retryLoad)
+	default:
+		l.books, l.tag = books, newTag
+		l.version++
+	}
+}
+
+func (c *catalog) forget(friend string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.lists, friend)
+	c.view, c.found, c.details = nil, map[string]*item{}, map[string]*openItem{}
+}
+
+// in returns the items of one of our two libraries in the given order.
+func (v *view) in(podcasts bool, order string) []*item {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	k := order
+	if podcasts {
+		k = "podcasts " + order
+	}
+	if s, ok := v.sorted[k]; ok {
+		return s
+	}
+	s := []*item{}
+	for _, it := range v.items {
+		if it.Podcast == podcasts {
+			s = append(s, it)
+		}
+	}
+	var by func(a, b *item) int
+	switch order {
+	case "addedAt":
+		by = func(a, b *item) int { return cmp.Compare(a.Added, b.Added) }
+	case "size":
+		by = func(a, b *item) int { return cmp.Compare(a.Size, b.Size) }
+	case "media.duration":
+		by = func(a, b *item) int { return cmp.Compare(a.Seconds, b.Seconds) }
+	case "media.numTracks", "media.metadata.numEpisodes":
+		by = func(a, b *item) int { return cmp.Compare(a.Episodes, b.Episodes) }
+	case "media.metadata.authorName", "media.metadata.author":
+		by = func(a, b *item) int { return strings.Compare(normal(a.Author), normal(b.Author)) }
+	case "media.metadata.authorNameLF":
+		by = func(a, b *item) int { return strings.Compare(normal(lastFirst(a.Author)), normal(lastFirst(b.Author))) }
+	case "sequence":
+		by = func(a, b *item) int { return compareNumbers(a.number, b.number) }
+	}
+	if by != nil {
+		slices.SortStableFunc(s, by)
+	}
+	v.sorted[k] = s
+	return s
+}
+
+// lastFirst turns "Ann Lee, Bo Day" into "Lee, Ann, Day, Bo".
+func lastFirst(authors string) string {
+	var out []string
+	for _, a := range strings.Split(authors, ", ") {
+		if i := strings.LastIndexByte(a, ' '); i > 0 {
+			a = a[i+1:] + ", " + a[:i]
+		}
+		out = append(out, a)
+	}
+	return strings.Join(out, ", ")
+}
+
+// ---- Finding things ----
+
+// SearchItems searches everyone, like SearchAll, for the apps.
+func (n *Node) SearchItems(ctx context.Context, query string, podcasts bool) []*item {
+	res := n.SearchAll(ctx, query)
+	v := n.View(ctx)
+	c := &n.catalog
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []*item{}
+	seen := map[string]bool{}
+	for _, r := range res.Results {
+		if r.Podcast != podcasts {
+			continue
+		}
+		it := c.newItem(r.Book, itemKey(&r.Book))
+		if known := v.byID[it.ID]; known != nil {
+			it = known
+		} else {
+			if r.own != "" {
+				it.sources = append(it.sources, "/"+r.own)
+			}
+			it.sources = append(it.sources, r.Sources...)
+			if len(c.found) >= maxFound {
+				c.found = map[string]*item{}
+			}
+			c.found[it.ID] = it
+		}
+		if !seen[it.ID] {
+			seen[it.ID] = true
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// Item finds a book by the ID apps use. hint describes the book if we know
+// of it from elsewhere, so that it can be searched for.
+func (n *Node) Item(ctx context.Context, id string, hint *Book) *item {
+	if it := n.View(ctx).byID[id]; it != nil {
+		return it
+	}
+	c := &n.catalog
+	c.mu.Lock()
+	it := c.found[id]
+	c.mu.Unlock()
+	if it != nil || hint == nil {
+		return it
+	}
+	for _, it := range n.SearchItems(ctx, titleQuery(*hint), hint.Podcast) {
+		if it.ID == id {
+			return it
+		}
+	}
+	return nil
+}
+
+// ---- Opening things ----
+
+// openItem is an item with its details, as one source gives them.
+type openItem struct {
+	*item
+	*Details
+	source string
+	// distrusted until then, because a transfer from there failed
+	bad   time.Time
+	files map[string]BookFile // by the ID that apps use
+	inos  map[string]string   // and that ID by the source's own
+	at    time.Time
+}
+
+// fileID is the same for the same file, whoever we get it from, so that an
+// app can carry on with another friend's copy.
+func (c *catalog) fileID(it *item, f BookFile) string {
+	b, _ := json.Marshal([]any{it.ID, f.Name, f.Size})
+	return strings.ReplaceAll(c.id("file", string(b)), "-", "")
+}
+
+func (c *catalog) episodeID(it *item, e Episode) string {
+	return c.id("episode", it.ID+"\x00"+normal(e.Title)+"\x00"+e.Season+"\x00"+e.Number)
+}
+
+// byAvailability puts sources we can reach first, our own before all others.
+func (n *Node) byAvailability(sources []string) []string {
+	n.mu.Lock()
+	up := maps.Clone(n.online)
+	n.mu.Unlock()
+	rank := func(s string) int {
+		switch friend, _, _ := strings.Cut(s, "/"); {
+		case friend == "":
+			return 0
+		case up[friend]:
+			return 1
+		}
+		return 2
+	}
+	sources = slices.Clone(sources[:min(len(sources), 50)])
+	slices.SortStableFunc(sources, func(a, b string) int { return rank(a) - rank(b) })
+	return sources
+}
+
+// openItemFrom gets an item's details from one source.
+func (n *Node) openItemFrom(ctx context.Context, it *item, source string) (*openItem, error) {
+	c := &n.catalog
+	k := it.ID + "/" + source
+	c.mu.Lock()
+	o := c.details[k]
+	bad := o != nil && time.Now().Before(o.bad)
+	c.mu.Unlock()
+	if bad {
+		return nil, errors.New("this source failed a moment ago")
+	}
+	if o != nil && time.Since(o.at) < listLifetime {
+		return o, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	name, id, _ := strings.Cut(source, "/")
+	d, err := n.detailsFrom(ctx, name, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(d.Files) == 0 {
+		return nil, errNotFound
+	}
+	o = &openItem{item: it, Details: d, source: source, files: map[string]BookFile{}, inos: map[string]string{}, at: time.Now()}
+	for _, f := range d.Files {
+		ino := c.fileID(it, f)
+		o.files[ino], o.inos[f.ID] = f, ino
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.details) >= 300 {
+		clear(c.details)
+	}
+	c.details[k] = o
+	return o, nil
+}
+
+// distrust makes other sources get a chance after one has failed.
+func (c *catalog) distrust(it *item, source string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if o := c.details[it.ID+"/"+source]; o != nil {
+		o.bad = time.Now().Add(20 * time.Second)
+	}
+}
+
+// OpenItem gets an item's details from the best source that answers.
+func (n *Node) OpenItem(ctx context.Context, it *item) (*openItem, error) {
+	return n.openWhere(ctx, it, func(*openItem) bool { return true })
+}
+
+func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
+	err := errUnavailable
+	for _, s := range n.byAvailability(it.sources) {
+		o, oerr := n.openItemFrom(ctx, it, s)
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case oerr != nil:
+			n.logf("opening %s: %v", it.ID, oerr)
+		case ok(o):
+			return o, nil
+		default:
+			err = errNotFound
+		}
+	}
+	return nil, err
+}
+
+// tracks lists the audio of a book in order.
+func (o *openItem) tracks() []BookFile {
+	var out []BookFile
+	for _, f := range o.Files {
+		if f.Track > 0 {
+			out = append(out, f)
+		}
+	}
+	slices.SortFunc(out, func(a, b BookFile) int { return a.Track - b.Track })
+	return out
+}
+
+func (o *openItem) ebook() (BookFile, bool) {
+	for _, t := range ebookTypes {
+		for _, f := range o.Files {
+			if fileType(f.Name) == t {
+				return f, true
+			}
+		}
+	}
+	return BookFile{}, false
+}
+
+func (n *Node) episode(o *openItem, id string) (Episode, bool) {
+	for _, e := range o.Episodes {
+		if n.catalog.episodeID(o.item, e) == id {
+			return e, true
+		}
+	}
+	return Episode{}, false
+}
+
+// ---- Covers ----
+
+// coverCache keeps recent covers, up to a total size.
+type coverCache struct {
+	mu      sync.Mutex
+	covers  map[string]cachedCover
+	size    int
+	loading map[string]chan struct{}
+}
+
+type cachedCover struct {
+	cover // empty if there is none
+	at    time.Time
+}
+
+const maxCovers = 48 << 20
+
+func (n *Node) Cover(ctx context.Context, it *item) (cover, error) {
+	c := &n.catalog.covers
+	c.mu.Lock()
+	for {
+		if got, ok := c.covers[it.ID]; ok && (got.data != nil || time.Since(got.at) < listLifetime) {
+			c.mu.Unlock()
+			if got.data == nil {
+				return cover{}, errNotFound
+			}
+			return got.cover, nil
+		}
+		wait := c.loading[it.ID]
+		if wait == nil {
+			break
+		}
+		c.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return cover{}, ctx.Err()
+		}
+		c.mu.Lock()
+	}
+	if c.loading == nil {
+		c.covers, c.loading = map[string]cachedCover{}, map[string]chan struct{}{}
+	}
+	done := make(chan struct{})
+	c.loading[it.ID] = done
+	c.mu.Unlock()
+
+	var got cover
+	err := errNotFound
+	for _, s := range n.byAvailability(it.sources) {
+		name, id, _ := strings.Cut(s, "/")
+		if got, err = n.coverFrom(ctx, name, id); err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.loading, it.ID)
+	close(done)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return cover{}, err
+	}
+	for k, old := range c.covers { // any will do
+		if c.size+len(got.data) <= maxCovers && len(c.covers) < 5000 {
+			break
+		}
+		c.size -= len(old.data)
+		delete(c.covers, k)
+	}
+	c.size += len(got.data) - len(c.covers[it.ID].data)
+	c.covers[it.ID] = cachedCover{got, time.Now()}
+	return got, err
+}
+
+// compareNumbers sorts positions in a series, which may be like "2", "10" or
+// "1.5". Books without one come last.
+func compareNumbers(a, b string) int {
+	x, xerr := strconv.ParseFloat(a, 64)
+	y, yerr := strconv.ParseFloat(b, 64)
+	switch {
+	case xerr == nil && yerr == nil:
+		return cmp.Compare(x, y)
+	case xerr == nil:
+		return -1
+	case yerr == nil:
+		return 1
+	}
+	return strings.Compare(a, b)
+}

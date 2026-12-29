@@ -1,0 +1,632 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// Server is an Audiobookshelf and the API key we use with it. The key acts as
+// one Audiobookshelf user, so that user's permissions decide what is shared.
+type Server struct {
+	URL       string
+	Key       string
+	BookTo    string `json:",omitempty"` // library to add books to; "" for the first
+	PodcastTo string `json:",omitempty"`
+}
+
+// Book is a search result, as sent between friends. Podcasts are books with
+// episodes.
+type Book struct {
+	ID       string
+	Title    string
+	Subtitle string  `json:",omitempty"`
+	Author   string  `json:",omitempty"`
+	Narrator string  `json:",omitempty"`
+	Series   string  `json:",omitempty"`
+	Podcast  bool    `json:",omitempty"`
+	Episodes int     `json:",omitempty"`
+	Seconds  float64 `json:",omitempty"`
+	Size     int64
+	Ebook    string `json:",omitempty"` // its format, if there is one
+	Cover    bool   `json:",omitempty"`
+	Added    int64  `json:",omitempty"` // Unix milliseconds
+}
+
+// key is the same for books we'd call the same.
+func (b *Book) key() string {
+	k := normal(b.Title) + "|" + normal(b.Author) + "|" + normal(b.Narrator)
+	if b.Podcast {
+		k += fmt.Sprintf("|podcast %d", b.Episodes)
+	}
+	return k
+}
+
+// BookFile is one file of a book.
+type BookFile struct {
+	ID   string
+	Name string // a plain filename, unique within the book
+	Size int64
+
+	// For audio that is played as part of the book, or as an episode.
+	Track   int     `json:",omitempty"` // position in the book, from 1; 0 for the rest
+	Seconds float64 `json:",omitempty"`
+}
+
+var (
+	errNoLibrary = errors.New("no Audiobookshelf server is set up")
+	errNotFound  = errors.New("not found")
+)
+
+// The key must never follow a redirect to somewhere else.
+var absClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       time.Minute,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Minute,
+		DisableCompression:    true,
+		ReadBufferSize:        64 << 10,
+		WriteBufferSize:       64 << 10,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func (s *Server) do(ctx context.Context, method, path string, header http.Header, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(s.URL, "/")+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if header != nil {
+		req.Header = header
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Key)
+	return absClient.Do(req)
+}
+
+func (s *Server) getJSON(ctx context.Context, path string, v any) error {
+	res, err := s.do(ctx, "GET", path, nil, nil)
+	if err != nil {
+		return fmt.Errorf("couldn't reach Audiobookshelf: %w", err)
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return errors.New("Audiobookshelf didn't accept the API key")
+	case http.StatusNotFound:
+		return errNotFound
+	default:
+		return fmt.Errorf("Audiobookshelf replied %s", res.Status)
+	}
+	if err := json.NewDecoder(res.Body).Decode(v); err != nil {
+		return errors.New("that address didn't answer like Audiobookshelf does")
+	}
+	return nil
+}
+
+type absLibrary struct {
+	ID        string
+	Name      string
+	MediaType string
+	Folders   []struct{ ID string }
+}
+
+func (l absLibrary) podcasts() bool { return l.MediaType == "podcast" }
+
+func (s *Server) libraries(ctx context.Context) ([]absLibrary, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var v struct{ Libraries []absLibrary }
+	err := s.getJSON(ctx, "/api/libraries", &v)
+	if errors.Is(err, errNotFound) {
+		return nil, errors.New("that address didn't answer like Audiobookshelf does")
+	}
+	return v.Libraries, err
+}
+
+func (s *Server) allBooks(ctx context.Context) ([]Book, error) {
+	libs, err := s.libraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Book
+	for _, l := range libs {
+		var v struct {
+			Results []struct {
+				ID                   string
+				IsMissing, IsInvalid bool
+				Size, AddedAt        int64
+				Media                struct {
+					Duration    float64
+					NumEpisodes int
+					EbookFormat string
+					CoverPath   string
+					Metadata    struct{ Title, Subtitle, Author, AuthorName, NarratorName, SeriesName string }
+				}
+			}
+		}
+		if err := s.getJSON(ctx, "/api/libraries/"+url.PathEscape(l.ID)+"/items?minified=1&limit=0", &v); err != nil {
+			return nil, err
+		}
+		for _, r := range v.Results {
+			if r.IsMissing || r.IsInvalid || (l.podcasts() && r.Media.NumEpisodes == 0) {
+				continue
+			}
+			m := r.Media.Metadata
+			out = append(out, Book{
+				ID: r.ID, Title: m.Title, Subtitle: m.Subtitle, Author: cmp.Or(m.AuthorName, m.Author),
+				Narrator: m.NarratorName, Series: m.SeriesName, Seconds: r.Media.Duration, Size: r.Size,
+				Podcast: l.podcasts(), Episodes: r.Media.NumEpisodes,
+				Ebook: r.Media.EbookFormat, Cover: r.Media.CoverPath != "", Added: r.AddedAt,
+			})
+		}
+	}
+	return out, nil
+}
+
+// ---- The index ----
+
+// Library is our own Audiobookshelf, with its books kept in memory so that
+// searches are instant and never wait for Audiobookshelf.
+type Library struct {
+	mu      sync.Mutex
+	srv     *Server            // nil if none is set up
+	stop    context.CancelFunc // stops work for srv
+	ctx     context.Context
+	idx     *index        // nil until first loaded
+	loading chan struct{} // closed when the load in progress ends; nil if none
+	due     time.Time     // when to load again
+	err     error         // from the last load, if it failed
+	details map[string]cachedDetails
+}
+
+type cachedDetails struct {
+	d  *Details
+	at time.Time
+}
+
+type index struct {
+	books []Book
+	text  []string // what each book is searched by, as normal() gives it
+	title []string // normal title
+	byID  map[string]int
+	tag   func() string // identifies this exact list
+}
+
+const (
+	indexLifetime   = 5 * time.Minute
+	loadTimeout     = 10 * time.Minute // huge libraries on slow machines
+	retryLoad       = 20 * time.Second
+	detailsLifetime = 2 * time.Minute
+)
+
+func newIndex(books []Book) *index {
+	x := &index{books: books, text: make([]string, len(books)), title: make([]string, len(books)), byID: make(map[string]int, len(books))}
+	x.tag = sync.OnceValue(func() string {
+		h := sha256.New()
+		json.NewEncoder(h).Encode(books)
+		return `"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`
+	})
+	for i := range books {
+		b := &books[i]
+		x.title[i] = normal(b.Title)
+		x.text[i] = " " + normal(strings.Join([]string{b.Title, b.Subtitle, b.Author, b.Narrator, b.Series}, " "))
+		x.byID[b.ID] = i
+	}
+	return x
+}
+
+// Set switches to another server (nil for none) and starts loading its books.
+func (l *Library) Set(s *Server) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stop != nil {
+		l.stop()
+	}
+	l.srv, l.idx, l.err, l.loading, l.details, l.stop = s, nil, nil, nil, nil, nil
+	if s != nil {
+		l.ctx, l.stop = context.WithCancel(context.Background())
+		l.loadLocked()
+	}
+}
+
+// Stale makes the index load again soon, keeping the old one until then.
+func (l *Library) Stale(after time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if d := time.Now().Add(after); d.Before(l.due) {
+		l.due = d
+	}
+}
+
+func (l *Library) loadLocked() {
+	if l.loading != nil {
+		return
+	}
+	done := make(chan struct{})
+	l.loading = done
+	srv, ctx := l.srv, l.ctx
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+		defer cancel()
+		books, err := srv.allBooks(ctx)
+		var idx *index
+		if err == nil {
+			idx = newIndex(books)
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		defer close(done)
+		if l.loading != done {
+			return // the server was changed meanwhile
+		}
+		l.loading, l.err = nil, err
+		if err != nil {
+			l.due = time.Now().Add(retryLoad)
+			return
+		}
+		l.idx, l.due = idx, time.Now().Add(indexLifetime)
+	}()
+}
+
+// index returns the current index, however old, and has it refreshed if it's
+// due. It only waits if there has never been one.
+func (l *Library) index(ctx context.Context) (*Server, *index, error) {
+	l.mu.Lock()
+	for {
+		if l.srv == nil {
+			l.mu.Unlock()
+			return nil, nil, errNoLibrary
+		}
+		if time.Now().After(l.due) {
+			l.loadLocked()
+		}
+		if l.idx != nil || l.loading == nil {
+			srv, idx, err := l.srv, l.idx, l.err
+			l.mu.Unlock()
+			if idx != nil {
+				err = nil
+			}
+			return srv, idx, err
+		}
+		wait := l.loading
+		l.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, nil, errors.New("still loading the list of books")
+		}
+		l.mu.Lock()
+	}
+}
+
+// ---- Searching ----
+
+const maxResults = 100
+
+// Search finds books where every word of the query starts some word of the
+// title, author, narrator or series, best matches first.
+func (l *Library) Search(ctx context.Context, query string) ([]Book, error) {
+	_, idx, err := l.index(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return idx.search(query), nil
+}
+
+func (x *index) search(query string) []Book {
+	q := normal(query)
+	if q == "" {
+		return nil
+	}
+	want := strings.Fields(q)
+	for i := range want {
+		want[i] = " " + want[i]
+	}
+	type hit struct{ rank, i int }
+	var hits []hit
+next:
+	for i, text := range x.text {
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				continue next
+			}
+		}
+		hits = append(hits, hit{rank(x.title[i], q, want), i})
+	}
+	slices.SortFunc(hits, func(a, b hit) int {
+		return cmp.Or(a.rank-b.rank, strings.Compare(x.title[a.i], x.title[b.i]), a.i-b.i)
+	})
+	out := make([]Book, min(len(hits), maxResults))
+	for i := range out {
+		out[i] = x.books[hits[i].i]
+	}
+	return out
+}
+
+// rank says how well a title matches: lower is better.
+func rank(title, q string, want []string) int {
+	switch {
+	case title == q:
+		return 0
+	case strings.HasPrefix(title, q):
+		return 1
+	}
+	for _, w := range want {
+		if !strings.Contains(" "+title, w) {
+			return 3
+		}
+	}
+	return 2
+}
+
+// normal reduces text to lowercase words separated by single spaces, ignoring
+// accents and punctuation.
+func normal(s string) string {
+	if !norm.NFKD.IsNormalString(s) {
+		s = norm.NFKD.String(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	space := false
+	for _, r := range s {
+		switch {
+		case unicode.IsLetter(r), unicode.IsDigit(r):
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = false
+			b.WriteRune(unicode.ToLower(r))
+		case unicode.Is(unicode.Mn, r), r == '\'', r == '’': // accents; don't -> dont
+		default:
+			space = true
+		}
+	}
+	return b.String()
+}
+
+// ---- Files ----
+
+// has reports whether id is one of our books. IDs that friends send must pass
+// this before they get anywhere near Audiobookshelf.
+func (l *Library) has(ctx context.Context, id string) (*Server, bool, error) {
+	srv, idx, err := l.index(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	_, ok := idx.byID[id]
+	return srv, ok, nil
+}
+
+// OpenFile asks Audiobookshelf for one file of one of our books.
+func (l *Library) OpenFile(ctx context.Context, id, file, byteRange string) (*http.Response, error) {
+	srv, d, err := l.Details(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(d.Files, func(f BookFile) bool { return f.ID == file }) {
+		return nil, errNotFound
+	}
+	h := http.Header{}
+	if byteRange != "" {
+		h.Set("Range", byteRange)
+	}
+	return srv.do(ctx, "GET", "/api/items/"+url.PathEscape(id)+"/file/"+url.PathEscape(file)+"/download", h, nil)
+}
+
+// The file types Audiobookshelf treats as audio, ebooks and covers.
+var fileTypes = strings.Fields(`m4b mp3 m4a flac opus ogg oga mp4 aac wma aiff aif wav webm webma mka awb caf mpg mpeg
+	epub pdf mobi azw3 cbr cbz png jpg jpeg webp`)
+
+const maxFiles = 20000 // the longest podcasts have thousands
+
+// cleanFiles drops files that aren't part of a book and makes every name a
+// safe, unique, plain filename. It runs on both ends: on ours because folders
+// have to be flattened, and on a friend's because they can't trust us.
+func cleanFiles(in []BookFile) []BookFile {
+	var out []BookFile
+	seen := map[string]bool{}
+	for _, f := range in {
+		ext := strings.ToLower(strings.TrimPrefix(path.Ext(f.Name), "."))
+		if !slices.Contains(fileTypes, ext) || f.Size < 0 || f.Size > 1<<40 || f.ID == "" || len(f.ID) > 200 || len(out) == maxFiles {
+			continue
+		}
+		base := cleanName(strings.TrimSuffix(f.Name, path.Ext(f.Name)))
+		name := base
+		for i := 2; seen[strings.ToLower(name+"."+ext)]; i++ {
+			name = fmt.Sprintf("%s (%d)", base, i)
+		}
+		f.Name = name + "." + ext
+		seen[strings.ToLower(f.Name)] = true
+		out = append(out, f)
+	}
+	return out
+}
+
+// Windows treats these names as devices, whatever the extension.
+var deviceNames = strings.Fields("con prn aux nul com1 com2 com3 com4 com5 com6 com7 com8 com9 lpt1 lpt2 lpt3 lpt4 lpt5 lpt6 lpt7 lpt8 lpt9")
+
+// cleanName turns any text into something safe as part of a filename on
+// every system. "CD1/01" becomes "CD1 - 01", which keeps discs in order.
+func cleanName(s string) string {
+	s = strings.Trim(strings.ReplaceAll(s, "\\", "/"), "/")
+	s = strings.ReplaceAll(s, "/", " - ")
+	s = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) || r == unicode.ReplacementChar || strings.ContainsRune(`<>:"|?*`, r) {
+			return '_'
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > 100 {
+		s = string(r[len(r)-100:]) // the end holds the track number
+	}
+	for len(s) > 200 { // filesystems count bytes
+		_, size := firstRune(s)
+		s = s[size:]
+	}
+	s = strings.Trim(s, ". ")
+	if first, _, _ := strings.Cut(strings.ToLower(s), "."); slices.Contains(deviceNames, strings.TrimSpace(first)) {
+		s = "_" + s
+	}
+	if s == "" {
+		return "untitled"
+	}
+	return s
+}
+
+func firstRune(s string) (rune, int) {
+	for i, r := range s {
+		if i > 0 {
+			return r, i
+		}
+	}
+	return 0, len(s)
+}
+
+// ---- Adding books ----
+
+// errSource marks a failure on the friend's side, as opposed to ours.
+type errSource struct{ error }
+
+func (e errSource) Unwrap() error { return e.error }
+
+// destination picks the library and folder for a new book.
+func (s *Server) destination(ctx context.Context, podcast bool) (library, folder string, err error) {
+	libs, err := s.libraries(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	libs = slices.DeleteFunc(libs, func(l absLibrary) bool { return l.podcasts() != podcast || len(l.Folders) == 0 })
+	chosen := s.BookTo
+	if podcast {
+		chosen = s.PodcastTo
+	}
+	if len(libs) == 0 {
+		if podcast {
+			return "", "", errors.New("your Audiobookshelf has no podcast library to add this to")
+		}
+		return "", "", errors.New("your Audiobookshelf has no book library to add this to")
+	}
+	i := max(0, slices.IndexFunc(libs, func(l absLibrary) bool { return l.ID == chosen }))
+	return libs[i].ID, libs[i].Folders[0].ID, nil
+}
+
+// Add uploads a book. open is called for each file in turn.
+func (l *Library) Add(ctx context.Context, b Book, files []BookFile, open func(BookFile) io.ReadCloser) error {
+	l.mu.Lock()
+	srv := l.srv
+	l.mu.Unlock()
+	if srv == nil {
+		return errNoLibrary
+	}
+	library, folder, err := srv.destination(ctx, b.Podcast)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	sent := make(chan error, 1)
+	go func() {
+		err := func() error {
+			for _, kv := range [][2]string{
+				{"title", cleanName(b.Title)}, {"author", b.Author}, {"series", seriesName(b.Series)},
+				{"library", library}, {"folder", folder},
+			} {
+				if err := mw.WriteField(kv[0], kv[1]); err != nil {
+					return err
+				}
+			}
+			buf := make([]byte, 256<<10)
+			for i, f := range files {
+				part, err := mw.CreateFormFile(fmt.Sprint(i), f.Name)
+				if err != nil {
+					return err
+				}
+				src := open(f)
+				err = copyFrom(part, src, buf)
+				src.Close()
+				if err != nil {
+					return err
+				}
+			}
+			return mw.Close()
+		}()
+		pw.CloseWithError(err)
+		sent <- err
+	}()
+	res, err := srv.do(ctx, "POST", "/api/upload", http.Header{"Content-Type": {mw.FormDataContentType()}}, pr)
+	pr.Close() // unblocks the sender if Audiobookshelf answered early
+	var fromFriend errSource
+	if serr := <-sent; errors.As(serr, &fromFriend) {
+		if err == nil {
+			res.Body.Close()
+		}
+		return fromFriend
+	}
+	if err != nil {
+		return fmt.Errorf("couldn't send this to your Audiobookshelf: %w", err)
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+		// Audiobookshelf takes a moment to notice new files, or longer when
+		// it's busy.
+		l.Stale(15 * time.Second)
+		time.AfterFunc(time.Minute, func() { l.Stale(0) })
+		return nil
+	case http.StatusForbidden:
+		return errors.New("your Audiobookshelf API key's user isn't allowed to upload")
+	case http.StatusConflict:
+		return errors.New("your Audiobookshelf already has files for this book")
+	default:
+		return fmt.Errorf("your Audiobookshelf refused the upload (%s)", res.Status)
+	}
+}
+
+// copyFrom copies src to dst, marking errors that came from src.
+func copyFrom(dst io.Writer, src io.Reader, buf []byte) error {
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return werr
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return errSource{err}
+		}
+	}
+}
+
+// seriesName keeps the first series and drops its number: "Dune #1, X" -> "Dune".
+func seriesName(s string) string {
+	s, _, _ = strings.Cut(s, ", ")
+	if i := strings.LastIndex(s, " #"); i > 0 {
+		s = s[:i]
+	}
+	return s
+}

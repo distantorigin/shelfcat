@@ -1,0 +1,26 @@
+{{define "apps"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
+<h1>Audiobookshelf apps</h1>
+<p>Shelfcat can act as an Audiobookshelf server that holds your books and all your friends' books. Anyone you give a login can use it from an ordinary Audiobookshelf app, without having Shelfcat themselves.</p>
+{{with .Made}}<div class="note" role="status"><p>Login for {{.Name}}. The password is only shown now:</p>
+<p>Username: <strong>{{.Name}}</strong><br>Password: <strong>{{.Password}}</strong></p></div>{{end}}
+{{if .On}}
+{{range .Addresses}}<p>Address to add in the app: <strong>{{.}}</strong></p>{{else}}<p>In the app, add this server's address with port 13391, such as <strong>http://192.168.1.20:13391</strong>.</p>{{end}}
+{{if .Tail}}<p>Anywhere, on devices with your Tailscale: <strong>{{.Tail}}</strong></p>
+{{else}}<p>This works for devices on the same network as this computer. To use it anywhere else, <a href="/settings#tailscale">connect Shelfcat to Tailscale</a>.</p>
+{{end}}<p>Your friends can't tell who is using it, but anyone with a login can reach all the books you can, so think of them before giving one out.</p>
+<h2>Logins</h2>
+<p>Each person's place in their books is saved separately, on this computer. Use the same name as your Audiobookshelf user, and your place in books you own stays the same in both.</p>
+{{if .Logins}}<ul class="plain">{{range .Logins}}<li class="book"><h3>{{.Name}}</h3>
+<form method="post" action="/apps" class="row"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="id" value="{{.ID}}">
+<button name="do" value="reset" aria-label="Make a new password for {{.Name}}">New password</button>
+<button name="do" value="remove" aria-label="Remove {{.Name}} and their saved places">Remove, with saved places</button></form></li>
+{{end}}</ul>{{else}}<p>Nobody can log in yet.</p>{{end}}
+<form method="post" action="/apps"><input type="hidden" name="token" value="{{$token}}">
+<label for="lname">Name for a new login</label>
+<div class="row"><input id="lname" name="name" required maxlength="50" autocomplete="off"><button name="do" value="add">Make login</button></div></form>
+<h2>Turn off</h2>
+<form method="post" action="/apps"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="off">Stop letting apps connect</button></form>
+{{else}}
+<form method="post" action="/apps"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="on">Let apps connect</button></form>
+<p>This opens Shelfcat to other devices on your network, with a login. Your computer may ask whether to allow it.</p>
+{{end}}{{end}}{{template "bottom"}}{{end}}

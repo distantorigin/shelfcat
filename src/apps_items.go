@@ -1,0 +1,295 @@
+package main
+
+import (
+	"html"
+	"mime"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ---- Items ----
+
+// itemJSON describes an item the short way, as lists do.
+func (a *appServer) itemJSON(it *item) obj {
+	b := it.Book
+	var coverPath any
+	if b.Cover {
+		coverPath = "/shelfcat/" + it.ID + "/cover"
+	}
+	media := obj{"id": it.ID, "coverPath": coverPath, "tags": []any{}, "size": b.Size}
+	if b.Podcast {
+		media["metadata"] = obj{"title": b.Title, "titleIgnorePrefix": b.Title, "author": b.Author, "description": nil, "releaseDate": nil,
+			"genres": []any{}, "feedUrl": nil, "imageUrl": nil, "itunesPageUrl": nil, "itunesId": nil, "itunesArtistId": nil,
+			"explicit": false, "language": nil, "type": "episodic"}
+		media["numEpisodes"], media["autoDownloadEpisodes"], media["autoDownloadSchedule"] = b.Episodes, false, nil
+		media["lastEpisodeCheck"], media["maxEpisodesToKeep"], media["maxNewEpisodesToDownload"] = 0, 0, 0
+	} else {
+		media["metadata"] = obj{"title": b.Title, "titleIgnorePrefix": b.Title, "subtitle": orNil(b.Subtitle), "authorName": b.Author,
+			"authorNameLF": lastFirst(b.Author), "narratorName": b.Narrator, "seriesName": b.Series, "genres": []any{},
+			"publishedYear": nil, "publishedDate": nil, "publisher": nil, "description": nil, "isbn": nil, "asin": nil,
+			"language": nil, "explicit": false, "abridged": false}
+		tracks := 0
+		if it.hasAudio() {
+			tracks = 1 // apps only look at whether there are any
+		}
+		media["numTracks"], media["numAudioFiles"], media["numChapters"] = tracks, tracks, 0
+		media["duration"], media["ebookFormat"] = b.Seconds, orNil(b.Ebook)
+	}
+	return obj{
+		"id": it.ID, "ino": it.ID, "oldLibraryItemId": nil, "libraryId": a.libraryID(b.Podcast), "folderId": a.libraryID(b.Podcast),
+		"path": "/shelfcat/" + it.ID, "relPath": it.ID, "isFile": false, "mtimeMs": b.Added, "ctimeMs": b.Added, "birthtimeMs": b.Added,
+		"addedAt": b.Added, "updatedAt": b.Added, "isMissing": false, "isInvalid": false, "mediaType": mediaType(b.Podcast),
+		"media": media, "numFiles": 1, "size": b.Size,
+	}
+}
+
+func orNil(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func fileMeta(it *item, f BookFile) obj {
+	return obj{"filename": f.Name, "ext": "." + fileType(f.Name), "path": "/shelfcat/" + it.ID + "/" + f.Name, "relPath": f.Name,
+		"size": f.Size, "mtimeMs": it.Added, "ctimeMs": it.Added, "birthtimeMs": it.Added}
+}
+
+func (o *openItem) audioJSON(f BookFile, index int) obj {
+	return obj{"index": index, "ino": o.inos[f.ID], "metadata": fileMeta(o.item, f), "addedAt": o.Added, "updatedAt": o.Added,
+		"format": fileType(f.Name), "duration": f.Seconds, "codec": fileType(f.Name), "mimeType": mimeType(f.Name),
+		"exclude": false, "chapters": []any{}, "metaTags": obj{}}
+}
+
+func (o *openItem) trackJSON(f BookFile, index int, offset float64) obj {
+	t := o.audioJSON(f, index)
+	t["title"], t["startOffset"] = f.Name, offset
+	t["contentUrl"] = "/api/items/" + o.ID + "/file/" + o.inos[f.ID]
+	return t
+}
+
+func (o *openItem) trackList() (list []obj, total float64) {
+	list = []obj{}
+	for i, f := range o.tracks() {
+		list = append(list, o.trackJSON(f, i+1, total))
+		total += f.Seconds
+	}
+	return list, total
+}
+
+func (o *openItem) chaptersJSON() []obj {
+	out := []obj{}
+	for i, c := range o.Chapters {
+		out = append(out, obj{"id": i, "start": c.Start, "end": c.End, "title": c.Title})
+	}
+	return out
+}
+
+func (a *appServer) episodeJSON(o *openItem, e Episode, index int) obj {
+	f := o.file(e.File)
+	return obj{
+		"libraryItemId": o.ID, "podcastId": o.ID, "id": a.n.catalog.episodeID(o.item, e), "oldEpisodeId": nil, "index": index,
+		"season": e.Season, "episode": e.Number, "episodeType": "full", "title": e.Title, "subtitle": e.Subtitle,
+		"description": e.Description, "enclosure": nil, "guid": nil, "pubDate": nil, "chapters": []any{},
+		"publishedAt": e.Published, "addedAt": e.Published, "updatedAt": e.Published, "duration": f.Seconds, "size": f.Size,
+		"audioFile": o.audioJSON(f, 1), "audioTrack": o.trackJSON(f, 1, 0),
+	}
+}
+
+func (o *openItem) file(id string) BookFile {
+	for _, f := range o.Files {
+		if f.ID == id {
+			return f
+		}
+	}
+	return BookFile{}
+}
+
+// expandedJSON describes an item in full.
+func (a *appServer) expandedJSON(o *openItem) obj {
+	out := a.itemJSON(o.item)
+	media := out["media"].(obj)
+	meta := media["metadata"].(obj)
+	meta["description"], meta["descriptionPlain"] = orNil(o.Description), orNil(strings.ReplaceAll(html.UnescapeString(o.Description), "<br>", "\n"))
+	meta["genres"], meta["language"] = append([]string{}, o.Genres...), orNil(o.Language)
+	media["libraryItemId"] = o.ID
+	files := []obj{}
+	for _, f := range o.Files {
+		kind := "audio"
+		if audioTypes[fileType(f.Name)] == "" {
+			kind = "image"
+			if slices.Contains(ebookTypes, fileType(f.Name)) {
+				kind = "ebook"
+			}
+		}
+		files = append(files, obj{"ino": o.inos[f.ID], "metadata": fileMeta(o.item, f), "addedAt": o.Added, "updatedAt": o.Added,
+			"isSupplementary": false, "fileType": kind})
+	}
+	out["libraryFiles"], out["numFiles"], out["lastScan"], out["scanVersion"] = files, len(files), nil, nil
+	out["rssFeed"] = nil
+	if o.Podcast {
+		eps := []obj{}
+		for i, e := range o.Episodes {
+			eps = append(eps, a.episodeJSON(o, e, i+1))
+		}
+		media["episodes"], media["numEpisodes"] = eps, len(eps)
+		return out
+	}
+
+	meta["publisher"], meta["publishedYear"] = orNil(o.Publisher), orNil(o.Year)
+	authors, narrators, series := []obj{}, []string{}, []obj{}
+	for _, name := range o.authors {
+		authors = append(authors, obj{"id": a.authorID(name), "name": name})
+	}
+	for _, name := range strings.Split(o.Narrator, ", ") {
+		if name != "" {
+			narrators = append(narrators, name)
+		}
+	}
+	if o.series != "" {
+		series = append(series, obj{"id": a.seriesID(o.series), "name": o.series, "sequence": orNil(o.number)})
+	}
+	meta["authors"], meta["narrators"], meta["series"] = authors, narrators, series
+	tracks, total := o.trackList()
+	audio := []obj{}
+	for i, f := range o.tracks() {
+		audio = append(audio, o.audioJSON(f, i+1))
+	}
+	media["tracks"], media["audioFiles"], media["chapters"] = tracks, audio, o.chaptersJSON()
+	media["numTracks"], media["numAudioFiles"], media["numChapters"] = len(tracks), len(tracks), len(o.Chapters)
+	media["ebookFile"], media["ebookFormat"] = nil, nil
+	if total > 0 {
+		media["duration"] = total
+	}
+	if f, ok := o.ebook(); ok {
+		media["ebookFormat"] = fileType(f.Name)
+		media["ebookFile"] = obj{"ino": o.inos[f.ID], "metadata": fileMeta(o.item, f), "ebookFormat": fileType(f.Name),
+			"addedAt": o.Added, "updatedAt": o.Added}
+	}
+	return out
+}
+
+// find looks up the item in a request's path.
+func (a *appServer) find(r *http.Request, l *Login) (*item, error) {
+	id := r.PathValue("id")
+	var hint *Book
+	if l != nil {
+		a.n.places.with(l.ID, func(rec *Listener) {
+			for _, p := range rec.Progress {
+				if p.Item == id {
+					b := p.Book
+					hint = &b
+					return
+				}
+			}
+		})
+	}
+	if it := a.n.Item(r.Context(), id, hint); it != nil {
+		return it, nil
+	}
+	if hint != nil {
+		return nil, errUnavailable
+	}
+	return nil, errNotFound
+}
+
+func (a *appServer) getItem(w http.ResponseWriter, r *http.Request, l *Login) {
+	it, err := a.find(r, l)
+	var o *openItem
+	if err == nil {
+		o, err = a.n.OpenItem(r.Context(), it)
+	}
+	if err != nil {
+		a.refuse(w, err)
+		return
+	}
+	out := a.expandedJSON(o)
+	if strings.Contains(r.FormValue("include"), "progress") {
+		if p, ok := a.n.places.get(l.ID, it.ID, r.FormValue("episode")); ok {
+			out["userMediaProgress"] = p.forApps(l.ID)
+		}
+	}
+	send(w, out)
+}
+
+func (a *appServer) cover(w http.ResponseWriter, r *http.Request) {
+	it, err := a.find(r, nil)
+	var c cover
+	if err == nil {
+		c, err = a.n.Cover(r.Context(), it)
+	}
+	if err != nil {
+		if r.Context().Err() == nil {
+			a.refuse(w, err)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", c.mime)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Write(c.data)
+}
+
+// ---- Files ----
+
+func (a *appServer) file(w http.ResponseWriter, r *http.Request, l *Login) {
+	it, err := a.find(r, l)
+	if err != nil {
+		a.refuse(w, err)
+		return
+	}
+	id := r.PathValue("file")
+	if id == "" {
+		o, err := a.n.OpenItem(r.Context(), it)
+		if err != nil {
+			a.refuse(w, err)
+			return
+		}
+		f, ok := o.ebook()
+		if !ok {
+			a.refuse(w, errNotFound)
+			return
+		}
+		id = o.inos[f.ID]
+	}
+	a.serve(w, r, it, id)
+}
+
+// track serves a session's files. Only the app that started it knows its ID.
+func (a *appServer) track(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	s := a.sessions[r.PathValue("id")]
+	a.mu.Unlock()
+	i, err := strconv.Atoi(r.PathValue("index"))
+	if s == nil || err != nil || i < 0 || i > len(s.tracks) {
+		a.refuse(w, errNotFound)
+		return
+	}
+	a.serve(w, r, s.item, s.tracks[max(0, i-1)]) // podcasts may ask for 0 or 1
+}
+
+// serve sends a file from whichever friend has that same file.
+func (a *appServer) serve(w http.ResponseWriter, r *http.Request, it *item, id string) {
+	o, err := a.n.openWhere(r.Context(), it, func(o *openItem) bool { _, ok := o.files[id]; return ok })
+	if err != nil {
+		a.refuse(w, err)
+		return
+	}
+	f := o.files[id]
+	name, bookID, _ := strings.Cut(o.source, "/")
+	src := (&source{a.n, name, bookID, nil}).file(r.Context(), f).(*resumer)
+	defer src.Close()
+	h := w.Header()
+	h.Set("Content-Type", mimeType(f.Name))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+	h.Set("ETag", `"`+id+`"`)
+	http.ServeContent(w, r, "", time.Time{}, src)
+	if src.failed {
+		// Better a broken connection than a file that ends early without
+		// anyone noticing. Try someone else's copy next time.
+		a.n.catalog.distrust(it, o.source)
+		panic(http.ErrAbortHandler)
+	}
+}

@@ -1,0 +1,552 @@
+package main
+
+import (
+	"cmp"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/tailscale/tailcat"
+	"tailscale.com/types/key"
+)
+
+// ---- What friends can ask us for. This is all of it. ----
+
+const (
+	searchPath = ownPath + "search"
+	booksPath  = ownPath + "books"
+	bookPath   = ownPath + "book/"
+)
+
+// Searches between friends come in three kinds. With friends of friends, a
+// search goes me -> friend -> their friend, and never further.
+const (
+	scopeOwn    = ""       // your own books
+	scopeWide   = "wide"   // and those of your friends who share further, if you pass searches along
+	scopeRelay  = "relay"  // your own books, for someone I know and you don't, if you share further
+	maxQuery    = 200      // bytes
+	maxPerReply = 300      // books
+	maxReply    = 16 << 20 // bytes
+)
+
+type friendCtxKey struct{}
+
+func friendOf(r *http.Request) *Friend { return r.Context().Value(friendCtxKey{}).(*Friend) }
+
+func (n *Node) friendRoutes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+helloPath, func(w http.ResponseWriter, r *http.Request) {
+		if a := r.Header.Get(addrHeader); a != "" {
+			go n.moved(friendOf(r), tailcat.Addr(a))
+		}
+		n.heardOnward(friendOf(r), r.Header)
+		n.sayOnward(w.Header())
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET "+searchPath, n.serveSearch)
+	mux.HandleFunc("GET "+booksPath, n.serveBooks)
+	mux.HandleFunc("GET "+bookPath+"{id}", n.serveBook)
+	mux.HandleFunc("GET "+bookPath+"{id}/cover", n.serveCover)
+	mux.HandleFunc("GET "+bookPath+"{id}/{file}", n.serveFile)
+	return mux
+}
+
+// onwardHeader tells friends whether we share with their friends, so that
+// searches aren't sent on to people who'd only refuse them. Older versions
+// don't say; they do get asked.
+const onwardHeader = "X-Shelfcat-Onward"
+
+func (n *Node) sayOnward(h http.Header) {
+	if n.state().ShareWide {
+		h.Set(onwardHeader, "yes")
+	} else {
+		h.Set(onwardHeader, "no")
+	}
+}
+
+func (n *Node) heardOnward(f *Friend, h http.Header) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if h.Get(onwardHeader) == "no" {
+		n.nearOnly[f.Theirs] = true
+	} else {
+		delete(n.nearOnly, f.Theirs)
+	}
+}
+
+// friendsOnward lists friends who are online and may share with someone
+// else we know.
+func (n *Node) friendsOnward(someone *Friend) []*Friend {
+	out := n.friendsOnline()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.DeleteFunc(out, func(f *Friend) bool { return f.Theirs == someone.Theirs || n.nearOnly[f.Theirs] })
+}
+
+func (n *Node) serveTunnel(w http.ResponseWriter, r *http.Request) {
+	// Looked up on every request, so removing a friend takes effect at once.
+	k := r.Context().Value(peerCtxKey{}).(key.NodePublic)
+	friend, inv := n.lookup(k)
+	switch {
+	case friend != nil:
+		n.sawOnline(friend.Name)
+		if r.URL.Path != helloPath {
+			done, ok := n.limit(r.Context(), k)
+			if !ok {
+				http.Error(w, "too many requests at once", http.StatusServiceUnavailable)
+				return
+			}
+			defer done()
+		}
+		n.routes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), friendCtxKey{}, friend)))
+	case r.Method == "POST" && r.URL.Path == pairPath:
+		n.servePair(w, r, k, inv)
+	default:
+		http.Error(w, "not allowed", http.StatusForbidden)
+	}
+}
+
+// limit keeps one friend from taking up all our attention.
+func (n *Node) limit(ctx context.Context, k key.NodePublic) (done func(), ok bool) {
+	n.mu.Lock()
+	sem := n.limiters[k]
+	if sem == nil {
+		sem = make(chan struct{}, 16)
+		n.limiters[k] = sem
+	}
+	n.mu.Unlock()
+	return acquire(ctx, sem, 5*time.Second)
+}
+
+func acquire(ctx context.Context, sem chan struct{}, wait time.Duration) (release func(), ok bool) {
+	release = func() { <-sem }
+	select {
+	case sem <- struct{}{}:
+		return release, true
+	default:
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case sem <- struct{}{}:
+		return release, true
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return nil, false
+}
+
+func (n *Node) replyJSON(w http.ResponseWriter, v any, err error) {
+	switch {
+	case errors.Is(err, errNotFound), errors.Is(err, errNoLibrary):
+		http.Error(w, "not found", http.StatusNotFound)
+	case err != nil:
+		n.logf("answering a friend: %v", err) // details are our business, not theirs
+		http.Error(w, "library unavailable", http.StatusBadGateway)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+	}
+}
+
+func (n *Node) serveSearch(w http.ResponseWriter, r *http.Request) {
+	friend, st := friendOf(r), n.state()
+	query, scope := r.FormValue("q"), r.FormValue("scope")
+	if len(query) > maxQuery {
+		http.Error(w, "query too long", http.StatusBadRequest)
+		return
+	}
+	if scope == scopeRelay && !st.ShareWide {
+		n.replyJSON(w, []Book{}, nil) // we only answer people we know
+		return
+	}
+
+	var relayed [][]Book
+	var vias []*Friend
+	var wg sync.WaitGroup
+	if scope == scopeWide && !st.NearOnly {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		vias = n.friendsOnward(friend)
+		relayed = make([][]Book, len(vias))
+		for i, via := range vias {
+			wg.Go(func() { relayed[i], _ = n.searchFriend(ctx, via.Name, query, scopeRelay) })
+		}
+	}
+	own, err := n.lib.Search(r.Context(), query)
+	wg.Wait()
+	if err != nil && !errors.Is(err, errNoLibrary) && len(vias) == 0 {
+		n.replyJSON(w, nil, err)
+		return
+	}
+
+	out := []Book{}
+	for _, b := range own {
+		b.ID = n.handles.issue(friend.Theirs, target{id: b.ID, wide: scope == scopeRelay})
+		out = append(out, b)
+	}
+	for i, books := range relayed {
+		for _, b := range books {
+			if len(out) == maxPerReply {
+				break
+			}
+			b.ID = n.handles.issue(friend.Theirs, target{via: vias[i].Theirs, id: b.ID})
+			out = append(out, b)
+		}
+	}
+	// Mixed together, so that order doesn't show which books are ours.
+	slices.SortFunc(out, func(a, b Book) int {
+		return cmp.Or(strings.Compare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
+	})
+	n.replyJSON(w, out, nil)
+}
+
+// resolve finds out what a friend's handle stands for: one of our books, or
+// a book of another friend's that we're passing along.
+func (n *Node) resolve(ctx context.Context, friend *Friend, handle string) (t target, via *Friend, err error) {
+	t, ok := n.handles.lookup(friend.Theirs, handle)
+	if !ok {
+		// We may have restarted since. Handles for our own books don't change.
+		_, idx, err := n.lib.index(ctx)
+		if err != nil {
+			return t, nil, err
+		}
+		if t, ok = n.handles.lookupOwn(friend.Theirs, handle, idx, n.state().ShareWide); !ok {
+			return t, nil, errNotFound
+		}
+	}
+	st := n.state()
+	if t.wide && !st.ShareWide || !t.via.IsZero() && st.NearOnly {
+		return t, nil, errNotFound // turned off since
+	}
+	if t.via.IsZero() {
+		return t, nil, nil
+	}
+	for _, f := range st.Friends {
+		if f.Theirs == t.via {
+			return t, f, nil
+		}
+	}
+	return t, nil, errNotFound
+}
+
+func (n *Node) serveBook(w http.ResponseWriter, r *http.Request) {
+	t, via, err := n.resolve(r.Context(), friendOf(r), r.PathValue("id"))
+	var d *Details
+	if err == nil {
+		d, err = n.detailsFrom(r.Context(), nameOf(via), t.id)
+	}
+	n.replyJSON(w, d, err)
+}
+
+// nameOf is how the functions that fetch things refer to a friend, or to our
+// own library.
+func nameOf(f *Friend) string {
+	if f == nil {
+		return ""
+	}
+	return f.Name
+}
+
+func (n *Node) serveCover(w http.ResponseWriter, r *http.Request) {
+	t, via, err := n.resolve(r.Context(), friendOf(r), r.PathValue("id"))
+	var c cover
+	if err == nil {
+		c, err = n.coverFrom(r.Context(), nameOf(via), t.id)
+	}
+	if err != nil {
+		n.replyJSON(w, nil, err)
+		return
+	}
+	w.Header().Set("Content-Type", c.mime)
+	w.Write(c.data)
+}
+
+// serveBooks lists all our own books, for a friend who browses instead of
+// searching. It shows nothing that searching doesn't.
+func (n *Node) serveBooks(w http.ResponseWriter, r *http.Request) {
+	_, idx, err := n.lib.index(r.Context())
+	if err != nil {
+		n.replyJSON(w, nil, err)
+		return
+	}
+	w.Header().Set("ETag", idx.tag())
+	if r.Header.Get("If-None-Match") == idx.tag() {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	books, friend := slices.Clone(idx.books), friendOf(r)
+	for i := range books {
+		books[i].ID = n.handles.name(friend.Theirs, target{id: books[i].ID})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	z := gzip.NewWriter(w)
+	defer z.Close()
+	json.NewEncoder(z).Encode(books)
+}
+
+func (n *Node) serveFile(w http.ResponseWriter, r *http.Request) {
+	t, via, err := n.resolve(r.Context(), friendOf(r), r.PathValue("id"))
+	if err != nil {
+		n.replyJSON(w, nil, err)
+		return
+	}
+	if via != nil {
+		done, ok := acquire(r.Context(), n.relayed, 10*time.Second)
+		if !ok {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		defer done()
+	}
+	res, err := n.openFrom(r.Context(), nameOf(via), t.id, r.PathValue("file"), r.Header.Get("Range"))
+	if err != nil {
+		n.replyJSON(w, nil, err)
+		return
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK, http.StatusPartialContent, http.StatusRequestedRangeNotSatisfiable:
+	case http.StatusNotFound:
+		n.replyJSON(w, nil, errNotFound)
+		return
+	default:
+		n.replyJSON(w, nil, fmt.Errorf("file: %s", res.Status))
+		return
+	}
+	for _, k := range []string{"Content-Length", "Content-Range"} {
+		if v := res.Header.Get(k); v != "" {
+			w.Header().Set(k, v)
+		}
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(res.StatusCode)
+	if err := stream(w, res.Body); err != nil {
+		panic(http.ErrAbortHandler) // so the friend can tell it was cut short
+	}
+}
+
+// stream copies src to w, without holding on to data that trickles in.
+func stream(w http.ResponseWriter, src io.Reader) error {
+	buf := make([]byte, 128<<10)
+	flush := http.NewResponseController(w)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			if n < len(buf)/8 {
+				flush.Flush()
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// ---- Asking friends ----
+
+var errNotModified = errors.New("not modified")
+
+// ask sends a request to a friend and checks for errors.
+func (n *Node) ask(ctx context.Context, name, path string, header http.Header) (*http.Response, error) {
+	r := n.remote(name)
+	if r == nil {
+		return nil, errNotFound
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://shelfcat"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if header != nil {
+		req.Header = header
+	}
+	res, err := r.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	switch res.StatusCode {
+	case http.StatusOK, http.StatusPartialContent:
+		return res, nil
+	case http.StatusNotFound:
+		err = errNotFound
+	case http.StatusNotModified:
+		err = errNotModified
+	default:
+		err = fmt.Errorf("replied %s", res.Status)
+	}
+	res.Body.Close()
+	return nil, err
+}
+
+func (n *Node) askJSON(ctx context.Context, name, path string, v any) error {
+	res, err := n.ask(ctx, name, path, nil)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	return json.NewDecoder(io.LimitReader(res.Body, maxReply)).Decode(v)
+}
+
+func (n *Node) searchFriend(ctx context.Context, name, query, scope string) ([]Book, error) {
+	var books []Book
+	err := n.askJSON(ctx, name, searchPath+"?"+url.Values{"q": {query}, "scope": {scope}}.Encode(), &books)
+	if errors.Is(err, errNotFound) {
+		return nil, nil // they aren't sharing anything
+	}
+	if len(books) > maxPerReply {
+		books = books[:maxPerReply]
+	}
+	for i := range books {
+		books[i].tidy()
+	}
+	return slices.DeleteFunc(books, func(b Book) bool { return b.ID == "" || b.Title == "" }), err
+}
+
+// tidy limits what a friend's reply can do to our page.
+func (b *Book) tidy() {
+	for _, s := range []*string{&b.Title, &b.Subtitle, &b.Author, &b.Narrator, &b.Series} {
+		if r := []rune(strings.ToValidUTF8(*s, "")); len(r) > 300 {
+			*s = string(r[:300]) + "…"
+		}
+	}
+	if !slices.Contains(ebookTypes, b.Ebook) {
+		b.Ebook = ""
+	}
+	if now := time.Now().UnixMilli(); b.Added < 0 || b.Added > now {
+		b.Added = 0
+	}
+	if len(b.ID) > 64 {
+		b.ID = ""
+	}
+	b.Seconds = clampSeconds(b.Seconds)
+	b.Size = max(0, min(b.Size, 1<<44))
+	b.Episodes = max(0, min(b.Episodes, 1e6))
+}
+
+// friendsOnline lists friends who answered the last check.
+func (n *Node) friendsOnline() []*Friend {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []*Friend
+	for _, f := range n.st.Friends {
+		if n.online[f.Name] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// ---- Searching everyone at once ----
+
+// Result is one book, however many friends have it.
+type Result struct {
+	Book
+	Mine    bool     // already in our own library
+	Sources []string // "friend/handle", for each place to get it
+	own     string   // our own book's ID, if Mine
+}
+
+// SearchResults also says how complete the search was.
+type SearchResults struct {
+	Results []*Result
+	More    int   // how many weaker matches were left out
+	Asked   int   // friends who answered
+	Failed  int   // friends who are online but didn't answer
+	Own     error // why our own library couldn't be searched, if it couldn't
+}
+
+// Total counts every match, shown or not.
+func (r SearchResults) Total() int { return len(r.Results) + r.More }
+
+func (n *Node) SearchAll(ctx context.Context, query string) SearchResults {
+	var out SearchResults
+	q := normal(query)
+	if q == "" || len(query) > maxQuery {
+		return out
+	}
+	scope := scopeOwn
+	if !n.state().NearOnly {
+		scope = scopeWide
+	}
+	friends := n.friendsOnline()
+	found := make([][]Book, len(friends)+1) // ours is last
+	var failed atomic.Int32
+	var wg sync.WaitGroup
+	for i, f := range friends {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			var err error
+			if found[i], err = n.searchFriend(ctx, f.Name, query, scope); err != nil {
+				n.logf("searching %s: %v", f.Name, err)
+				failed.Add(1)
+			}
+		})
+	}
+	wg.Go(func() {
+		found[len(friends)], out.Own = n.lib.Search(ctx, query)
+		if errors.Is(out.Own, errNoLibrary) {
+			out.Own = nil
+		}
+	})
+	wg.Wait()
+	out.Failed = int(failed.Load())
+	out.Asked = len(friends) - out.Failed
+
+	merged := map[string]*Result{}
+	for i, books := range found {
+		for _, b := range books {
+			k := b.key()
+			r := merged[k]
+			if r == nil {
+				r = &Result{Book: b}
+				merged[k] = r
+				out.Results = append(out.Results, r)
+			}
+			if i == len(friends) {
+				r.Mine, r.own = true, b.ID
+			} else {
+				r.Sources = append(r.Sources, friends[i].Name+"/"+b.ID)
+			}
+		}
+	}
+
+	want := strings.Fields(q)
+	for i := range want {
+		want[i] = " " + want[i]
+	}
+	type sortKey struct {
+		rank  int
+		title string
+	}
+	keys := make(map[*Result]sortKey, len(out.Results))
+	for _, r := range out.Results {
+		t := normal(r.Title)
+		keys[r] = sortKey{rank(t, q, want), t}
+	}
+	slices.SortStableFunc(out.Results, func(a, b *Result) int {
+		return cmp.Or(keys[a].rank-keys[b].rank, strings.Compare(keys[a].title, keys[b].title))
+	})
+	if len(out.Results) > maxResults {
+		out.More = len(out.Results) - maxResults
+		out.Results = out.Results[:maxResults]
+	}
+	return out
+}

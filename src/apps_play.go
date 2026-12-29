@@ -1,0 +1,243 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ---- Playing ----
+
+func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
+	var req struct {
+		DeviceInfo  obj
+		MediaPlayer string
+	}
+	if !receive(w, r, &req) {
+		return
+	}
+	it, err := a.find(r, l)
+	var o *openItem
+	epID := r.PathValue("episode")
+	if err == nil {
+		o, err = a.n.openWhere(r.Context(), it, func(o *openItem) bool {
+			_, ok := a.n.episode(o, epID)
+			return ok || epID == "" && len(o.tracks()) > 0
+		})
+	}
+	if err != nil {
+		a.refuse(w, err)
+		return
+	}
+	now := time.Now()
+	s := &playSession{id: rand.Text() + rand.Text(), login: l.ID, item: it, episode: epID, started: now, updated: now}
+	s.device, _ = req.DeviceInfo["deviceId"].(string)
+	tracks, total := o.trackList()
+	chapters, title := o.chaptersJSON(), it.Title
+	if epID != "" {
+		e, _ := a.n.episode(o, epID)
+		f := o.file(e.File)
+		tracks, total, chapters, title = []obj{o.trackJSON(f, 1, 0)}, f.Seconds, []obj{}, e.Title
+		s.epTitle = e.Title
+	}
+	for _, t := range tracks {
+		s.tracks = append(s.tracks, t["ino"].(string))
+	}
+	s.duration = total
+	if p, ok := a.n.places.get(l.ID, it.ID, epID); ok && !p.Finished {
+		s.current = p.Current
+		if total > 0 && p.Current > total {
+			s.current = 0
+		}
+	}
+
+	a.mu.Lock()
+	for id, old := range a.sessions {
+		if old.login == l.ID && old.device == s.device && s.device != "" || now.Sub(old.updated) > 36*time.Hour {
+			delete(a.sessions, id)
+		}
+	}
+	a.sessions[s.id] = s
+	a.mu.Unlock()
+
+	device := obj{"id": s.id, "userId": l.ID, "deviceId": s.device, "manufacturer": "", "model": "", "sdkVersion": 0, "clientVersion": ""}
+	for _, k := range []string{"manufacturer", "model", "sdkVersion", "clientVersion"} {
+		if v, ok := req.DeviceInfo[k]; ok && v != nil {
+			device[k] = v
+		}
+	}
+	item := a.expandedJSON(o)
+	send(w, obj{
+		"id": s.id, "userId": l.ID, "libraryId": item["libraryId"], "libraryItemId": it.ID, "bookId": it.ID, "episodeId": orNil(epID),
+		"mediaType": mediaType(it.Podcast), "mediaMetadata": item["media"].(obj)["metadata"], "chapters": chapters,
+		"displayTitle": title, "displayAuthor": it.Author, "coverPath": item["media"].(obj)["coverPath"], "duration": total,
+		"playMethod": 0, "mediaPlayer": req.MediaPlayer, "deviceInfo": device, "serverVersion": absVersion,
+		"date": now.Format(time.DateOnly), "dayOfWeek": now.Weekday().String(), "timeListening": 0, "startTime": s.current,
+		"currentTime": s.current, "startedAt": now.UnixMilli(), "updatedAt": now.UnixMilli(), "audioTracks": tracks, "libraryItem": item,
+	})
+}
+
+func (a *appServer) session(r *http.Request, l *Login) *playSession {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if s := a.sessions[r.PathValue("id")]; s != nil && s.login == l.ID {
+		return s
+	}
+	return nil
+}
+
+func (a *appServer) getSession(w http.ResponseWriter, r *http.Request, l *Login) {
+	s := a.session(r, l)
+	if s == nil {
+		a.refuse(w, errNotFound)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	send(w, obj{"id": s.id, "userId": l.ID, "libraryItemId": s.item.ID, "episodeId": orNil(s.episode), "duration": s.duration,
+		"currentTime": s.current, "timeListening": s.listened, "startedAt": s.started.UnixMilli(), "updatedAt": s.updated.UnixMilli()})
+}
+
+// syncSession hears from an app every few seconds while it plays, and when
+// it closes the player.
+func (a *appServer) syncSession(w http.ResponseWriter, r *http.Request, l *Login) {
+	s := a.session(r, l)
+	if s == nil {
+		a.refuse(w, errNotFound)
+		return
+	}
+	var u struct{ CurrentTime, TimeListened, Duration *float64 }
+	closing := strings.HasSuffix(r.URL.Path, "/close")
+	if err := json.NewDecoder(r.Body).Decode(&u); err != nil && !closing {
+		http.Error(w, "Bad request", http.StatusBadRequest)
+		return
+	}
+	now := time.Now()
+	a.mu.Lock()
+	s.updated = now
+	if u.CurrentTime != nil {
+		s.current = clampSeconds(*u.CurrentTime)
+	}
+	if u.TimeListened != nil {
+		s.listened += clampSeconds(*u.TimeListened)
+	}
+	if closing {
+		delete(a.sessions, s.id)
+	}
+	a.mu.Unlock()
+	if u.CurrentTime != nil {
+		length := &s.duration
+		if s.duration == 0 {
+			length = u.Duration
+		}
+		p := a.progress(l, s.item, s.episode, s.epTitle, progressUpdate{CurrentTime: u.CurrentTime, Duration: length}, now)
+		if u.TimeListened != nil {
+			a.n.places.change(l.ID, func(rec *Listener) { rec.listened(s.item, *u.TimeListened, now) })
+		}
+		a.tell(l.ID, "user_item_progress_updated", obj{"id": p["id"], "sessionId": s.id, "deviceDescription": "", "data": p})
+	}
+	send(w, obj{})
+}
+
+// progress updates someone's place and returns the new record.
+func (a *appServer) progress(l *Login, it *item, episode, epTitle string, u progressUpdate, now time.Time) (out obj) {
+	a.n.places.change(l.ID, func(rec *Listener) {
+		k := progressKey(it.ID, episode)
+		p := rec.Progress[k]
+		if p == nil {
+			p = &Progress{Item: it.ID, Episode: episode}
+			if episode == "" {
+				p.Duration = it.Seconds
+			}
+			rec.Progress[k] = p
+		}
+		p.Book = it.Book
+		if epTitle != "" {
+			p.EpTitle = epTitle
+		}
+		p.apply(u, now.UnixMilli())
+		out = p.forApps(l.ID)
+	})
+	return out
+}
+
+// ---- Listening that happened offline ----
+
+type offlineSession struct {
+	ID, LibraryItemID, EpisodeID         string
+	DisplayTitle                         string
+	CurrentTime, TimeListening, Duration float64
+	StartedAt, UpdatedAt                 int64
+}
+
+func (a *appServer) offlineSession(w http.ResponseWriter, r *http.Request, l *Login) {
+	var s offlineSession
+	if !receive(w, r, &s) {
+		return
+	}
+	if res := a.syncOffline(r.Context(), l, s); res["success"] != true {
+		a.refuse(w, errNotFound)
+		return
+	}
+	send(w, obj{})
+}
+
+func (a *appServer) offlineSessions(w http.ResponseWriter, r *http.Request, l *Login) {
+	var req struct{ Sessions []offlineSession }
+	if !receive(w, r, &req) {
+		return
+	}
+	results := []obj{}
+	for _, s := range req.Sessions {
+		results = append(results, a.syncOffline(r.Context(), l, s))
+	}
+	send(w, obj{"results": results})
+}
+
+// syncOffline takes in a session that an app played from a downloaded copy.
+// Apps may send the same session again, with a new total.
+func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession) obj {
+	old, had := a.n.places.get(l.ID, s.LibraryItemID, s.EpisodeID)
+	var hint *Book
+	if had {
+		hint = &old.Book
+	}
+	it := a.n.Item(ctx, s.LibraryItemID, hint)
+	if it == nil && had {
+		it = a.n.catalog.newItem(old.Book, itemKey(&old.Book))
+	}
+	if it == nil || s.ID == "" {
+		return obj{"id": s.ID, "success": false, "error": "Media item not found"}
+	}
+	at := time.UnixMilli(s.UpdatedAt)
+	if s.UpdatedAt <= 0 || at.After(time.Now()) {
+		at = time.Now()
+	}
+	newer := !had || old.Updated <= at.UnixMilli()
+	if newer {
+		u := progressUpdate{CurrentTime: &s.CurrentTime, Duration: &s.Duration, LastUpdate: at.UnixMilli(), StartedAt: s.StartedAt}
+		title := ""
+		if s.EpisodeID != "" {
+			title = shorten(s.DisplayTitle, 500)
+		}
+		a.progress(l, it, s.EpisodeID, title, u, time.Now())
+	}
+	a.n.places.change(l.ID, func(rec *Listener) {
+		total := clampSeconds(s.TimeListening)
+		i := slices.IndexFunc(rec.Offline, func(h heard) bool { return h.ID == s.ID })
+		before := 0.0
+		if i >= 0 {
+			before = rec.Offline[i].Seconds
+			rec.Offline[i].Seconds = max(before, total)
+		} else {
+			rec.Offline = append(rec.Offline, heard{ID: shorten(s.ID, 100), Seconds: total})
+			rec.Offline = rec.Offline[max(0, len(rec.Offline)-500):]
+		}
+		rec.listened(it, total-before, at)
+	})
+	return obj{"id": s.ID, "success": true, "progressSynced": newer}
+}
