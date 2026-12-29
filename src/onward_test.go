@@ -210,3 +210,13 @@ func TestListFor(t *testing.T) {
 		t.Error("a name worked for someone else")
 	}
 }
+
+func TestNearestFirst(t *testing.T) {
+	t.Parallel()
+	n := &Node{online: map[string]bool{"far": true, "near": true, "found": true}}
+	n.catalog.view = &view{steps: map[string]int{"far/1": 4, "near/1": 0, "away/1": 0}}
+	got := n.byAvailability([]string{"away/1", "far/1", "found/1", "near/1", "/own"})
+	if want := "/own near/1 found/1 far/1 away/1"; strings.Join(got, " ") != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+}

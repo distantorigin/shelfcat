@@ -124,6 +124,7 @@ type view struct {
 	made   string  // what it was made from
 	items  []*item // by title
 	byID   map[string]*item
+	steps  map[string]int // by source, how many friends it was passed along by
 	mu     sync.Mutex
 	sorted map[string][]*item // the same in other orders, made when needed
 	index  func() *index      // for searching, with positions in items as IDs
@@ -158,7 +159,7 @@ func (n *Node) View(ctx context.Context) *view {
 	if c.view != nil && c.view.made == made.String() {
 		return c.view
 	}
-	v := &view{made: made.String(), byID: map[string]*item{}, sorted: map[string][]*item{}}
+	v := &view{made: made.String(), byID: map[string]*item{}, sorted: map[string][]*item{}, steps: map[string]int{}}
 	add := func(source string, books []Book) {
 		for _, b := range books {
 			key := itemKey(&b)
@@ -167,6 +168,7 @@ func (n *Node) View(ctx context.Context) *view {
 				it.merge(old)
 			}
 			it.sources = append(it.sources, source+"/"+b.ID)
+			v.steps[source+"/"+b.ID] = b.Steps
 			v.byID[it.ID] = it
 		}
 	}
@@ -438,7 +440,19 @@ func (c *catalog) episodeID(it *item, e Episode) string {
 	return c.id("episode", it.ID+"\x00"+normal(e.Title)+"\x00"+e.Season+"\x00"+e.Number)
 }
 
-// byAvailability puts sources we can reach first, our own before all others.
+// stepsTo says how many friends a source was passed along by, if we know.
+func (c *catalog) stepsTo(source string) (int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.view == nil {
+		return 0, false
+	}
+	steps, ok := c.view.steps[source]
+	return steps, ok
+}
+
+// byAvailability puts sources we can reach first: our own, then the nearest,
+// as every friend in between makes it slower and may go offline.
 func (n *Node) byAvailability(sources []string) []string {
 	n.mu.Lock()
 	up := maps.Clone(n.online)
@@ -448,12 +462,21 @@ func (n *Node) byAvailability(sources []string) []string {
 		case friend == "":
 			return 0
 		case up[friend]:
-			return 1
+			// Those we only found by searching are at most one step away.
+			steps, ok := n.catalog.stepsTo(s)
+			if !ok {
+				steps = 1
+			}
+			return 1 + steps
 		}
-		return 2
+		return maxSteps + 2
 	}
 	sources = slices.Clone(sources[:min(len(sources), 50)])
-	slices.SortStableFunc(sources, func(a, b string) int { return rank(a) - rank(b) })
+	ranks := map[string]int{}
+	for _, s := range sources {
+		ranks[s] = rank(s)
+	}
+	slices.SortStableFunc(sources, func(a, b string) int { return ranks[a] - ranks[b] })
 	return sources
 }
 

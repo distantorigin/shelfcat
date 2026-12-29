@@ -109,5 +109,6 @@ Books can travel from friend to friend. In **Settings**, you can choose whether 
 Each friend in between passes books along, so the people at each end don't learn who the other is. While **See books from friends of friends, and beyond** is on, your Shelfcat does this for others too. That uses some of your internet connection, but doesn't share your own books.
 
 - **Distance:** Books travel up to 20 steps. Everyone in between has to be online, with Shelfcat running, for a book to play.
+- **Speed:** A book is only as fast as the slowest connection along the way. If several people have it, Shelfcat uses the nearest one that's online.
 - **Delay:** Books from far away can take several minutes to show up, or to disappear after someone goes offline.
 - **Versions:** Friends with an older version of Shelfcat only pass along searches, and only one step.
