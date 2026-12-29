@@ -309,6 +309,9 @@ func compare(note func(path, format string, args ...any), path string, want, got
 // tag says what something in a list is, so that it's compared with the same
 // thing. Orders can differ.
 func tag(v any) string {
+	if kind := at(v, "mediaItemType"); kind != nil {
+		return fmt.Sprint(kind, at(v, "duration")) // a saved place; the IDs are random
+	}
 	for _, path := range [][]any{{"labelStringKey"}, {"media", "metadata", "title"}, {"libraryItem", "media", "metadata", "title"}, {"displayTitle"}, {"mediaType"},
 		{"title"}, {"name"}, {"episodeId"}, {"libraryItemId"}} {
 		if s, ok := at(v, path...).(string); ok {
