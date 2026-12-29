@@ -2,7 +2,7 @@
 
 ## What Shelfcat protects
 
-- **Connections:** Traffic between friends is end-to-end encrypted. Relays that pass it along can't read it.
+- **Connections:** Traffic between you and each friend is encrypted. Relays can't read it.
 - **Who can connect:** Only people you invite can connect. Each invite code works once and expires after a day.
 - **What friends can do:** They can search and download the books you share. They never see your API key.
 - **Shelfcat's page:** It needs your username and password. Other devices can only open it if you run Shelfcat on a server or connect it to Tailscale.
@@ -16,6 +16,7 @@ Removing a friend cuts them off immediately, including downloads in progress.
 - **Your searches:** A friend's computer receives your searches and knows they came from you. Shelfcat doesn't record them, but someone could change their copy so that it does.
 - **Friends of friends:** While **See books from friends of friends, and beyond** is on, which is the default, your searches also reach your friends' friends, if they share that way. They can tell which friend passed a search along, but not that you sent it. Searches don't go further than that.
 - **People beyond your friends:** If you turn on **Share my books with friends of friends, and beyond**, people you don't know can see the titles you share and download the books. They can't tell whose they are, only roughly how many friends away.
+- **Books passed along:** When a book comes through friends, each of them could read or change it, because it's only encrypted between one friend and the next. Shelfcat just passes it on, but someone could change their copy. They could also interfere when a direct connection is set up, to learn either person's IP address or send a different file.
 - **Direct connections:** If you turn on **Connect directly to people beyond my friends**, people you don't know can see your IP address when a book goes between you. If you also share your books with them, anyone who can find those books could get your address on purpose. They don't get your name, but someone who already knows your address could recognize it. This is off by default.
 - **Listening statistics:** Whoever runs the Shelfcat you log in to can see how long you've listened.
 - **What you play:** When you play a friend's book, their computer can see which parts of which files you fetch.
