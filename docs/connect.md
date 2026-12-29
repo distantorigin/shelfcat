@@ -67,6 +67,8 @@ A code works once and expires after a day.
 3. Enter a name for your friend. Only you see it.
 4. Select **Connect**.
 
+The **Friends** page shows who is online and how many books you can get from each friend. **Direct** ones are their own. **Indirect** ones come through them, from [friends of friends and beyond](#share-with-friends-of-friends).
+
 To disconnect from a friend later, select **Remove** next to their name. That cuts them off immediately, including any downloads in progress.
 
 ## Get a book

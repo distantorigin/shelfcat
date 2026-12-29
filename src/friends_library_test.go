@@ -104,7 +104,10 @@ func TestFromFriends(t *testing.T) {
 		t.Errorf("searching friends: %s", got)
 	}
 
-	// The page can do the same.
+	// The friends page says how much each of them shares.
+	want(t, "ann", page.get(t, "/friends"), "<p>2 books, 1 podcast</p>")
+
+	// The page can leave ours out too.
 	want(t, "the choice", page.get(t, "/"), "Only show books I don't have")
 	want(t, "searching everything", page.get(t, "/?q=day"), "2 results", "already in your library")
 	for _, q := range []string{"day", "saga"} {
@@ -115,4 +118,22 @@ func TestFromFriends(t *testing.T) {
 		}
 	}
 	want(t, "a search only hers matches", page.get(t, "/?q=saga"), "2 results", "already in your library")
+}
+
+// What friends pass along is counted apart from what's theirs.
+func TestSharing(t *testing.T) {
+	t.Parallel()
+	for want, books := range map[string][]Book{
+		"":                                    nil,
+		"2 books, 2 podcasts":                 {{}, {Podcast: true}, {}, {Podcast: true}},
+		"1 book. Indirect: 1 book, 1 podcast": {{}, {Steps: 1}, {Steps: 2, Podcast: true}},
+		"Indirect: 2 books":                   {{Steps: 1}, {Steps: 1}},
+	} {
+		n := &Node{st: &State{}}
+		n.catalog.lists = map[string]*friendList{"ann": {version: 1, books: books}, "new": {}}
+		got := n.Sharing(t.Context())
+		if len(got) != 1 || got["ann"].String() != want {
+			t.Errorf("got %v, want %q", got, want)
+		}
+	}
 }

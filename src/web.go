@@ -86,7 +86,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	}
 	s.mux.HandleFunc("POST /api/{method}", s.api)
 	s.mux.HandleFunc("GET /{$}", s.home)
-	s.mux.HandleFunc("GET /friends", func(w http.ResponseWriter, r *http.Request) { s.friendsPage(w, "", "") })
+	s.mux.HandleFunc("GET /friends", func(w http.ResponseWriter, r *http.Request) { s.friendsPage(w, r, "", "") })
 	s.mux.HandleFunc("GET /transfers", func(w http.ResponseWriter, r *http.Request) { s.transfersPage(w, "") })
 	s.mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.settingsPage(w, r, "", "") })
 	s.mux.HandleFunc("GET /play/{id}", s.playPage)
@@ -294,25 +294,30 @@ func (s *web) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "home", p)
 }
 
-func (s *web) friendsPage(w http.ResponseWriter, link, problem string) {
+func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem string) {
+	sharing := map[string]string{}
+	for name, what := range s.n.Sharing(r.Context()) {
+		sharing[name] = what.String()
+	}
 	s.render(w, "friends", page{Title: "Friends", Error: problem, Data: struct {
 		Link    string
 		Friends []apiFriend
-	}{link, s.friends()}})
+		Sharing map[string]string // by name, if we know
+	}{link, s.friends(), sharing}})
 }
 
 func (s *web) invite(w http.ResponseWriter, r *http.Request) {
 	link, err := s.n.Invite(tidyName(r.PostFormValue("name")))
 	if err != nil {
-		s.friendsPage(w, "", err.Error())
+		s.friendsPage(w, r, "", err.Error())
 		return
 	}
-	s.friendsPage(w, link, "")
+	s.friendsPage(w, r, link, "")
 }
 
 func (s *web) join(w http.ResponseWriter, r *http.Request) {
 	if err := s.n.Join(r.Context(), r.PostFormValue("link"), tidyName(r.PostFormValue("name"))); err != nil {
-		s.friendsPage(w, "", err.Error())
+		s.friendsPage(w, r, "", err.Error())
 		return
 	}
 	http.Redirect(w, r, "/friends", http.StatusSeeOther)
@@ -320,7 +325,7 @@ func (s *web) join(w http.ResponseWriter, r *http.Request) {
 
 func (s *web) remove(w http.ResponseWriter, r *http.Request) {
 	if err := s.n.Remove(r.PostFormValue("name")); err != nil {
-		s.friendsPage(w, "", err.Error())
+		s.friendsPage(w, r, "", err.Error())
 		return
 	}
 	http.Redirect(w, r, "/friends", http.StatusSeeOther)

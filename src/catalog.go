@@ -148,11 +148,7 @@ func (n *Node) View(ctx context.Context) *view {
 	defer cancel()
 	_, own, _ := n.lib.index(ctx)
 	friends := n.friendsOnline()
-	path := booksPath
-	if !n.state().NearOnly {
-		path += "?scope=" + scopeWide
-	}
-	n.loadLists(ctx, c.lists, friends, path)
+	n.loadBooks(ctx, friends)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -200,6 +196,76 @@ func (n *Node) View(ctx context.Context) *view {
 	})
 	c.view = v
 	return v
+}
+
+// loadBooks refreshes the lists of what we can get from friends.
+func (n *Node) loadBooks(ctx context.Context, friends []*Friend) {
+	path := booksPath
+	if !n.state().NearOnly {
+		path += "?scope=" + scopeWide
+	}
+	n.loadLists(ctx, n.catalog.lists, friends, path)
+}
+
+// Sharing counts what we can get from each friend. Those whose lists we
+// haven't had yet aren't in it.
+func (n *Node) Sharing(ctx context.Context) map[string]shared {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	n.loadBooks(ctx, n.friendsOnline())
+	out := map[string]shared{}
+	c := &n.catalog
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for name, l := range c.lists {
+		if l.version == 0 {
+			continue
+		}
+		var s shared
+		for _, b := range l.books {
+			t := &s.own
+			if b.Steps > 0 {
+				t = &s.others
+			}
+			if b.Podcast {
+				t.podcasts++
+			} else {
+				t.books++
+			}
+		}
+		out[name] = s
+	}
+	return out
+}
+
+// shared is what we can get from a friend: their own, and what they pass along
+// from people further away.
+type shared struct{ own, others tally }
+
+func (s shared) String() string {
+	out := s.own.String()
+	if others := s.others.String(); others != "" {
+		out = strings.TrimPrefix(out+". Indirect: "+others, ". ")
+	}
+	return out
+}
+
+type tally struct{ books, podcasts int }
+
+// String leaves out what there's none of.
+func (t tally) String() string {
+	var out []string
+	count := func(n int, what string) {
+		switch {
+		case n == 1:
+			out = append(out, "1 "+what)
+		case n > 1:
+			out = append(out, fmt.Sprintf("%d %ss", n, what))
+		}
+	}
+	count(t.books, "book")
+	count(t.podcasts, "podcast")
+	return strings.Join(out, ", ")
 }
 
 func (v *view) search(query string) (out []*item) {

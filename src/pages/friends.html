@@ -1,4 +1,4 @@
-{{define "friends"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
+{{define "friends"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}{{$sharing := .Sharing}}
 <h1>Friends</h1>
 {{with .Link}}<div class="note">
 <label for="made">Send this code to your friend privately. It works once, within a day.</label>
@@ -8,6 +8,7 @@
 {{if .Friends}}<ul class="plain">
 {{range .Friends}}<li class="book"><h2>{{.Name}}</h2>
 <p>{{if .Pending}}Invited, hasn't joined yet{{else if .Online}}Online{{else}}Offline{{end}}</p>
+{{if not .Pending}}{{with index $sharing .Name}}<p>{{.}}</p>{{end}}{{end}}
 <form method="post" action="/remove"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="name" value="{{.Name}}">
 <button aria-label="Remove {{.Name}}">Remove</button></form></li>
 {{end}}</ul>{{else}}<p>Nobody yet.</p>{{end}}
