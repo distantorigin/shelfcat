@@ -112,7 +112,6 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 
 - The Audiobookshelf key must never follow a redirect, or be sent to an address other than the one it was saved with.
 - Everything on the page goes through `web.admit`, which requires signing in. Don't serve anything around it, and don't show `pageToken` to someone who isn't signed in.
-- Until a login is chosen, the page must refuse hostnames other than `localhost` and plain IP addresses. Otherwise any website could choose it, by pointing its own domain at the user's computer.
 - The page must keep requiring a token on every POST except signing in, and keep its Content-Security-Policy. The policy blocks scripts, so pages have to work without JavaScript. The play page is the exception: it may load audio and images from Shelfcat, and run `play.js`, which a new nonce allows each time. Don't use `'unsafe-inline'` or `'self'` for scripts. The page must still play a book without the script.
 - On the apps server, wrap new routes in `user(...)` so that they need a login. The routes registered with `open(...)` are deliberate exceptions.
 - Never print or log `state.json`, `control.json`, invite codes, keys or passwords.

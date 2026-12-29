@@ -60,7 +60,7 @@ Shelfcat's page opens in your browser. To get back to it later, open Shelfcat ag
 
 Shelfcat runs on ordinary 64-bit Intel and AMD servers (x86-64) and on 64-bit ARM ones, such as a Raspberry Pi with a 64-bit system. The server doesn't need a screen.
 
-In these steps, replace `SERVER-ADDRESS` with the server's address on your network, such as `192.168.1.20`. On most Linux servers, `hostname -I` shows it. If you see several, use the one that looks like the addresses of your other devices.
+In these steps, replace `SERVER-ADDRESS` with the server's address on your network, such as `192.168.1.20`. On most Linux servers, `hostname -I` shows it. If you see several, use the one that looks like the addresses of your other devices. If your devices can find the server by a name on your network, such as `nas` or `nas.local`, you can use that instead.
 
 > [!WARNING]
 > Don't open Shelfcat's ports to the internet. Its page and its connection to apps aren't encrypted, so other people could read your passwords. To use Shelfcat away from home, [connect it to Tailscale](listen.md#listen-away-from-home).

@@ -210,18 +210,15 @@ func TestSignInCookie(t *testing.T) {
 	}
 }
 
-// Until there's a login, websites mustn't get in by pointing their own names
-// at this computer.
-func TestSetupNeedsAddress(t *testing.T) {
+// It can be set up by any name, whether or not there's a proxy in between.
+func TestSetupByAnyName(t *testing.T) {
 	t.Parallel()
 	_, s := freshShelfcat(t)
 	b := newBrowser(t, s)
-	b.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	for host, code := range map[string]int{"localhost": 200, "localhost:13390": 200, "127.0.0.1": 200, "192.168.1.5:13390": 200, "[::1]:13390": 200,
-		"evil.example": 403, "localhost.evil.example": 403, "127.0.0.1.evil.example": 403} {
+	for _, host := range []string{"localhost:13390", "192.168.1.5:13390", "[::1]:13390", "nas", "nas.local:13390", "x.ts.net", "books.example"} {
 		b.host = host
-		if _, got, _ := b.open("/setup", nil); got != code {
-			t.Errorf("setting up at %s: %d, want %d", host, got, code)
+		if at, code, _ := b.open("/setup", nil, "X-Forwarded-For", "192.168.1.9"); code != 200 || at != "/setup" {
+			t.Errorf("setting up at %s: %d, at %s", host, code, at)
 		}
 	}
 }

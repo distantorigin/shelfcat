@@ -108,12 +108,6 @@ func (s *web) admit(w http.ResponseWriter, r *http.Request) bool {
 	}
 	p := s.n.state().Page
 	if p == nil {
-		// Until there's a login, stop websites from pointing their own domain
-		// at us (DNS rebinding). They can't do that with an address.
-		if host := hostOf(r); host != "localhost" && net.ParseIP(host) == nil {
-			http.Error(w, "Open this page by its address, such as http://192.168.1.20:13390, to set it up. After that, names work too.", http.StatusForbidden)
-			return false
-		}
 		return r.URL.Path == "/setup" || s.sendTo(w, r, "/setup")
 	}
 	if r.URL.Path == "/login" {
