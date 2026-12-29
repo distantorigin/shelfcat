@@ -94,10 +94,29 @@ func TestPlayOnPage(t *testing.T) {
 		t.Errorf("cover: %s", res.Status)
 	}
 
-	// The page may play audio, but still can't run or load anything else.
-	res, _ = fetch(where, "")
-	if p := res.Header.Get("Content-Security-Policy"); !strings.Contains(p, "default-src 'none'") || !strings.Contains(p, "media-src 'self'") || strings.Contains(p, "script") {
-		t.Errorf("policy: %s", p)
+	// The page may play audio and run its own script, and nothing else. What
+	// allows the script is different every time.
+	scriptRE := regexp.MustCompile(`<script nonce="(\w{20,})" src="/play.js" defer></script>`)
+	var nonces []string
+	for range 2 {
+		res, b := fetch(where, "")
+		m := scriptRE.FindAllSubmatch(b, -1)
+		if len(m) != 1 || bytes.Count(b, []byte("<script")) != 1 {
+			t.Fatalf("scripts: %q", m)
+		}
+		nonces = append(nonces, string(m[0][1]))
+		if p := res.Header.Get("Content-Security-Policy"); !strings.Contains(p, "default-src 'none'") || !strings.Contains(p, "media-src 'self'") || !strings.HasSuffix(p, "; script-src 'nonce-"+nonces[len(nonces)-1]+"'") {
+			t.Errorf("policy: %s", p)
+		}
+	}
+	if nonces[0] == nonces[1] {
+		t.Error("the nonce was used twice")
+	}
+	if res, _ := fetch("/?q=long", ""); strings.Contains(res.Header.Get("Content-Security-Policy"), "script") {
+		t.Error("another page may run scripts")
+	}
+	if res, b := fetch("/play.js", ""); !strings.HasPrefix(res.Header.Get("Content-Type"), "text/javascript") || !bytes.Contains(b, []byte("localStorage")) {
+		t.Errorf("script: %s", res.Status)
 	}
 
 	// Only audio is served, and only to someone signed in.
@@ -128,7 +147,7 @@ func TestPlayOnPage(t *testing.T) {
 	page = s.get(t, where)
 	want(t, "podcast", page, "Choose an episode", "Hello", "Goodbye", "14 November 2023")
 	page = s.get(t, linkOn(t, page, "Goodbye"))
-	want(t, "episode", page, "Playing: <strong>Goodbye</strong>")
+	want(t, "episode", page, "Goodbye</strong>")
 	if _, got := fetch(audioOn(t, page), ""); !bytes.Equal(got, two) {
 		t.Error("the wrong episode")
 	}
@@ -178,6 +197,9 @@ func TestPlayFrom(t *testing.T) {
 				now = append(now, l.Title)
 			}
 		}
+		if d.File != d.script.Files[d.script.Part] || len(d.script.Starts) != 3 {
+			t.Errorf("at %v, part %d: the script was told %+v", c.at, c.part, d.script)
+		}
 		if d.File != c.file || d.At != c.from || strings.Join(now, " ") != c.on {
 			t.Errorf("at %v, part %d: file %s from %s, chapter %q", c.at, c.part, d.File, d.At, now)
 		}
@@ -192,7 +214,7 @@ func TestPlayFrom(t *testing.T) {
 	o.Files[0].Seconds = 0
 	d = player{item: &item{}}
 	d.book(o, 500, 0)
-	if d.File != "A" || d.At != "0" || d.Kind != "Parts" || len(d.Links) != 3 || d.Links[0].When != "" {
+	if d.File != "A" || d.At != "0" || d.script.Starts != nil || d.Kind != "Parts" || len(d.Links) != 3 || d.Links[0].When != "" {
 		t.Errorf("without times: %+v", d)
 	}
 }

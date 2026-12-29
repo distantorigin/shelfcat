@@ -40,7 +40,7 @@ Shelfcat, your Audiobookshelf server, and the device you listen on can all be di
 5. Go to **Search** and look for a book.
 6. Select **Play** to listen in your browser, or **Download** to save the book's files. If you connected a server, you can also select **Add to my library**.
 
-To listen on your phone and keep your place, see [Listen in the Audiobookshelf app](docs/listen.md).
+To listen on your phone, see [Listen in the Audiobookshelf app](docs/listen.md).
 
 ## Guides
 

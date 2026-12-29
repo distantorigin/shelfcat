@@ -88,6 +88,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.mux.HandleFunc("GET /transfers", func(w http.ResponseWriter, r *http.Request) { s.transfersPage(w, "") })
 	s.mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.settingsPage(w, r, "", "") })
 	s.mux.HandleFunc("GET /play/{id}", s.playPage)
+	s.mux.HandleFunc("GET /play.js", s.playScript)
 	s.mux.HandleFunc("GET /play/{id}/cover", s.n.apps.cover)
 	s.mux.HandleFunc("GET /play/{id}/{file}", s.playFile)
 	s.form("/invite", s.invite)
@@ -627,7 +628,7 @@ func lengthText(seconds float64) string {
 	}
 }
 
-//go:embed pages/*.html
+//go:embed pages/*.html pages/play.js
 var pageFiles embed.FS
 
 var pages = template.Must(template.New("").Funcs(template.FuncMap{

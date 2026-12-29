@@ -2,6 +2,8 @@ package main
 
 import (
 	"cmp"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,14 +14,17 @@ import (
 	"time"
 )
 
-// Playing on the page. There are no scripts, so the browser's own player does
-// the work: it plays one file, and links reload the page to jump elsewhere.
+// Playing on the page, with the browser's own player. It plays one file, and
+// links lead to other places in the book. pages/play.js, the only script we
+// have, remembers the place and goes from one file to the next.
 
 // playLink is somewhere to jump to: a chapter, a part or an episode.
 type playLink struct {
 	Title, When string
 	Link        string
-	Now         bool // what the player was opened at
+	Part        int    // for the script: the part to jump to,
+	At          string // or the time in the whole book
+	Now         bool   // what the player was opened at
 }
 
 type player struct {
@@ -30,6 +35,25 @@ type player struct {
 	Kind  string // what the links are
 	Links []playLink
 	Next  *playLink // the part after this one
+	Parts bool      // whether there are several
+	Nonce string    // lets the page run its script, and no other
+
+	script forScript
+}
+
+// forScript is what play.js needs to know.
+type forScript struct {
+	Key    string    `json:"key"`
+	Base   string    `json:"base"`
+	Files  []string  `json:"files"`
+	Starts []float64 `json:"starts"` // null if they aren't known
+	Part   int       `json:"part"`   // from 0
+	Asked  bool      `json:"asked"`  // for this place, instead of the saved one
+}
+
+func (d player) ForScript() (string, error) {
+	b, err := json.Marshal(d.script)
+	return string(b), err
 }
 
 func (d *player) link(name, value string) string {
@@ -50,10 +74,12 @@ func (s *web) playPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "play", p)
 		return
 	}
-	// Only this page may load anything, and only from here.
+	// Only this page may load anything, and only from here. The nonce allows
+	// the one script tag in the template.
+	d := player{item: it, Nonce: rand.Text()}
+	d.script = forScript{Key: "place/" + it.ID, Base: "/play/" + it.ID + "/", Asked: r.FormValue("at")+r.FormValue("part") != ""}
 	h := w.Header()
-	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'")
-	d := player{item: it}
+	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'; script-src 'nonce-"+d.Nonce+"'")
 	if it.Podcast {
 		d.episodes(s.n, o, r.FormValue("episode"))
 	} else {
@@ -90,10 +116,17 @@ func (d *player) book(o *openItem, at float64, part int) {
 			}
 		}
 	}
-	d.File = o.inos[tracks[part-1].ID]
+	for _, f := range tracks {
+		d.script.Files = append(d.script.Files, o.inos[f.ID])
+	}
+	if d.script.Part = part - 1; timed {
+		d.script.Starts = starts
+	}
+	d.Parts = len(tracks) > 1
+	d.File = d.script.Files[part-1]
 	d.At = secondsText(max(0, at-starts[part-1]))
 	partLink := func(i int) playLink {
-		l := playLink{Title: fmt.Sprintf("Part %d of %d", i, len(tracks)), Link: d.link("part", strconv.Itoa(i)), Now: i == part}
+		l := playLink{Title: fmt.Sprintf("Part %d of %d", i, len(tracks)), Link: d.link("part", strconv.Itoa(i)), Part: i, Now: i == part}
 		if timed {
 			l.When = clock(starts[i-1])
 		}
@@ -113,7 +146,7 @@ func (d *player) book(o *openItem, at float64, part int) {
 			if c.Start <= at+slack {
 				now = i
 			}
-			d.Links = append(d.Links, playLink{Title: cmp.Or(c.Title, fmt.Sprintf("Chapter %d", i+1)), When: clock(c.Start), Link: d.link("at", secondsText(c.Start))})
+			d.Links = append(d.Links, playLink{Title: cmp.Or(c.Title, fmt.Sprintf("Chapter %d", i+1)), When: clock(c.Start), Link: d.link("at", secondsText(c.Start)), At: secondsText(c.Start)})
 		}
 		if now >= 0 {
 			d.Links[now].Now = true
@@ -132,6 +165,8 @@ func (d *player) episodes(n *Node, o *openItem, id string) {
 	d.Kind = "Episodes"
 	if e, ok := n.episode(o, id); ok {
 		d.File, d.At, d.What = o.inos[e.File], "0", e.Title
+		d.script.Key += "/" + id
+		d.script.Files = []string{d.File}
 	}
 	eps := slices.Clone(o.Episodes)
 	slices.SortStableFunc(eps, func(a, b Episode) int { return cmp.Compare(b.Published, a.Published) })
@@ -143,6 +178,12 @@ func (d *player) episodes(n *Node, o *openItem, id string) {
 		}
 		d.Links = append(d.Links, l)
 	}
+}
+
+func (s *web) playScript(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	b, _ := pageFiles.ReadFile("pages/play.js")
+	w.Write(b)
 }
 
 // playFile sends the player its audio, and nothing but audio.

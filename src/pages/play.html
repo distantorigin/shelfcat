@@ -2,12 +2,14 @@
 <h1>{{.Title}}</h1>
 {{if .Cover}}<p><img class="cover" src="/play/{{.ID}}/cover" alt=""></p>{{end}}
 {{with .Author}}<p>By {{.}}</p>{{end}}{{with .Narrator}}<p>Read by {{.}}</p>{{end}}
-{{if .File}}{{with .What}}<p>Playing: <strong>{{.}}</strong></p>{{end}}
-<audio controls autoplay src="/play/{{.ID}}/{{.File}}#t={{.At}}" aria-label="{{.Title}}"></audio>
-{{with .Next}}<p><a href="{{.Link}}">Next: {{.Title}}</a>. Playing stops at the end of each part.</p>{{end}}
-<p>This page doesn't remember your place. To keep it, <a href="/apps">listen in an Audiobookshelf app</a>. If nothing plays, your browser may not support this kind of file.</p>
+{{if .File}}{{with .What}}<p>Playing: <strong id="part">{{.}}</strong></p>{{end}}
+<audio controls autoplay src="/play/{{.ID}}/{{.File}}#t={{.At}}" data-book="{{.ForScript}}" aria-label="{{.Title}}"></audio>
+{{if .Parts}}<p id="next"{{if not .Next}} hidden{{end}}><a {{with .Next}}href="{{.Link}}" data-part="{{.Part}}"{{end}}>{{with .Next}}Next: {{.Title}}{{end}}</a></p>{{end}}
+<p>Your place is saved in this browser. To have it on all your devices, <a href="/apps">listen in an Audiobookshelf app</a>. If nothing plays, your browser may not support this kind of file.</p>
+<noscript><p>Saving your place needs scripts, which are turned off in this browser. Without them, playing also stops at the end of each part.</p></noscript>
+<script nonce="{{.Nonce}}" src="/play.js" defer></script>
 {{else}}<p>Choose an episode to play.</p>{{end}}
 {{if .Links}}<h2>{{.Kind}}</h2>
-<ol>{{range .Links}}<li><a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Title}}</a>{{with .When}} ({{.}}){{end}}</li>
+<ol>{{range .Links}}<li><a href="{{.Link}}"{{with .Part}} data-part="{{.}}"{{end}}{{with .At}} data-at="{{.}}"{{end}}{{if .Now}} aria-current="true"{{end}}>{{.Title}}</a>{{with .When}} ({{.}}){{end}}</li>
 {{end}}</ol>{{end}}
 {{end}}{{else}}<h1>Play</h1><p><a href="/">Search</a></p>{{end}}{{template "bottom"}}{{end}}

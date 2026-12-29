@@ -47,11 +47,10 @@ The app can't do these things through Shelfcat:
 2. Select **Play**. For a podcast, then choose an episode.
 3. To jump to another place, select a chapter or part, or drag the player's slider.
 
-The browser is handy for short listening, but the app is better for whole books:
+When you play the same book again, it carries on where you stopped.
 
-- The page doesn't remember your place.
-- If a book has several files, playing stops at the end of each one. Select **Next** to carry on.
-- Some browsers can't play some kinds of file, such as WMA.
+- **Your place:** It's saved in the browser you used, for the address you opened Shelfcat at. Other browsers and the app don't know about it. To have your place on all your devices, use the app.
+- **File types:** Some browsers can't play some kinds of file, such as WMA.
 
 ## Listen away from home
 
