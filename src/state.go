@@ -31,6 +31,7 @@ type State struct {
 	ShareWide bool       `json:"Far,omitempty"`
 	NearOnly  bool       `json:",omitempty"` // don't search them, or pass anything along
 	HideIP    bool       `json:",omitempty"` // only connect through relays
+	Direct    bool       `json:",omitempty"` // connect directly to people beyond our friends, if they agree
 	Tailnet   bool       `json:",omitempty"` // join a Tailscale network as a machine
 	Page      *PageLogin `json:",omitempty"` // who may use our page; nil until chosen
 	Apps      Apps       // for Audiobookshelf apps

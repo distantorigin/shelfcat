@@ -17,6 +17,7 @@ If your terminal can't find `shelfcat`, [use its full path](reference.md#command
 | An invite code doesn't work | Check that Shelfcat is running on both computers, and that you pasted the whole code, starting with `shelfcat:`. Codes work once and expire after a day. To replace an unused one, select **Remove** next to it on the **Friends** page, then make another |
 | A friend shows as offline | Ask them to check that Shelfcat is running and their computer is awake. Shelfcat checks about every 45 seconds, so wait a minute |
 | Transfers are slow | When two computers can't connect directly, traffic goes through Tailscale's free relays, which limit speed and come with no guarantees. If you selected **Hide my IP address from friends**, your traffic always uses them. To allow direct connections, turn that off in **Settings**, select **Save**, and restart Shelfcat |
+| Books from friends of friends are slow | They come through every friend in between. If you and the person who has the book both choose to, you can [connect directly](connect.md#connect-directly) |
 
 ## Opening Shelfcat's page or the app
 

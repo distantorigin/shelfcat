@@ -61,6 +61,8 @@ type Node struct {
 
 	// For Audiobookshelf apps.
 	catalog  catalog
+	directs  directs
+	guests   guests
 	places   *listeners
 	apps     *appServer
 	appsAddr string // where they connect, when turned on
@@ -147,16 +149,8 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 		return fail(err)
 	}
 	n.lib.Set(st.Server)
-	n.http = &http.Server{
-		Handler:           http.HandlerFunc(n.serveTunnel),
-		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    64 << 10,
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, peerCtxKey{}, c.(*peerConn).key)
-		},
-	}
-	go n.http.Serve(&peerListener{ln, n})
+	n.http = tunnelServer(n.serveTunnel)
+	go n.http.Serve(&peerListener{ln, n, n.srv})
 	go n.watchFriends(n.ctx)
 	go n.keepPlaces(n.ctx)
 	if st.Apps.On {
@@ -164,6 +158,19 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 	}
 	n.resumeTransfers()
 	return n, nil
+}
+
+// tunnelServer serves connections from a peerListener.
+func tunnelServer(h http.HandlerFunc) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, peerCtxKey{}, c.(*peerConn).key)
+		},
+	}
 }
 
 // relayWorks checks that a relay we chose earlier still exists. If the
@@ -199,6 +206,8 @@ func relayWorks(ctx context.Context, r *tailcfg.DERPRegion) bool {
 func (n *Node) Close() {
 	n.cancel()
 	n.apps.apply(false, "")
+	n.endDirects("")
+	n.endGuests(everyone)
 	n.http.Close()
 	if err := n.places.save(); err != nil {
 		n.logf("saving places: %v", err)
@@ -448,6 +457,8 @@ func (n *Node) Remove(name string) error {
 		return err
 	}
 	n.disconnect(gone)
+	n.endDirects(name)
+	n.endGuests(func(g *guest) bool { return g.by == gone })
 	n.handles.forget(gone)
 	n.catalog.forget(name)
 	n.mu.Lock()
@@ -464,6 +475,28 @@ func (n *Node) Remove(name string) error {
 }
 
 // ---- Settings ----
+
+// Reach is who we connect to, and how.
+type Reach struct{ SeeWide, ShareWide, Direct, HideIP bool }
+
+func (n *Node) SetReach(r Reach) error {
+	err := n.update(func(st *State) error {
+		st.NearOnly, st.ShareWide, st.Direct, st.HideIP = !r.SeeWide, r.ShareWide, r.Direct, r.HideIP
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	st := n.state()
+	if !st.direct() {
+		n.endDirects("")
+	}
+	if !st.direct() || !st.ShareWide {
+		n.endGuests(everyone)
+	}
+	n.checkNow() // tells friends whether to send their friends' searches
+	return nil
+}
 
 // SetServer changes which Audiobookshelf we share and add books to; nil for none.
 func (n *Node) SetServer(ctx context.Context, srv *Server) error {

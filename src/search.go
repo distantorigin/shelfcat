@@ -60,6 +60,7 @@ func (n *Node) friendRoutes() *http.ServeMux {
 	mux.HandleFunc("GET "+bookPath+"{id}", n.serveBook)
 	mux.HandleFunc("GET "+bookPath+"{id}/cover", n.serveCover)
 	mux.HandleFunc("GET "+bookPath+"{id}/{file}", n.serveFile)
+	mux.HandleFunc("POST "+bookPath+"{id}/direct", n.serveDirect)
 	return mux
 }
 
@@ -298,7 +299,11 @@ func (n *Node) serveFile(w http.ResponseWriter, r *http.Request) {
 		}
 		defer done()
 	}
-	res, err := n.openFrom(r.Context(), nameOf(via), t.id, r.PathValue("file"), r.Header.Get("Range"))
+	n.sendFile(w, r, nameOf(via), t.id, r.PathValue("file"))
+}
+
+func (n *Node) sendFile(w http.ResponseWriter, r *http.Request, name, id, file string) {
+	res, err := n.openFrom(r.Context(), name, id, file, r.Header.Get("Range"))
 	if err != nil {
 		n.replyJSON(w, nil, err)
 		return
@@ -354,33 +359,15 @@ var errNotModified = errors.New("not modified")
 
 // ask sends a request to a friend and checks for errors.
 func (n *Node) ask(ctx context.Context, name, path string, header http.Header) (*http.Response, error) {
+	return n.askFor(ctx, name, "GET", path, header, nil)
+}
+
+func (n *Node) askFor(ctx context.Context, name, method, path string, header http.Header, body io.Reader) (*http.Response, error) {
 	r := n.remote(name)
 	if r == nil {
 		return nil, errNotFound
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", "http://shelfcat"+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	if header != nil {
-		req.Header = header
-	}
-	res, err := r.RoundTrip(req)
-	if err != nil {
-		return nil, err
-	}
-	switch res.StatusCode {
-	case http.StatusOK, http.StatusPartialContent:
-		return res, nil
-	case http.StatusNotFound:
-		err = errNotFound
-	case http.StatusNotModified:
-		err = errNotModified
-	default:
-		err = fmt.Errorf("replied %s", res.Status)
-	}
-	res.Body.Close()
-	return nil, err
+	return r.ask(ctx, method, path, header, body)
 }
 
 func (n *Node) askJSON(ctx context.Context, name, path string, v any) error {

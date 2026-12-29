@@ -48,6 +48,7 @@ In `src/`:
 | `tunnel.go` | Connections to and from friends, and recovering when one goes dead |
 | `search.go` | Everything friends can ask for, and searching everyone at once |
 | `onward.go` | Lists of books for friends, and passing them along any number of steps |
+| `direct.go` | Skipping the friends in between: introductions, direct connections, and the server for guests |
 | `handles.go` | The stand-ins for book IDs that friends see |
 | `abs.go` | Client for our own Audiobookshelf, the in-memory book index, safe filenames, uploads |
 | `details.go` | One book in full: files, chapters, episodes, covers |
@@ -63,7 +64,7 @@ In `src/`:
 | `tailnet.go` | Joining someone's Tailscale network as a machine, so their devices can reach the page and apps server from anywhere |
 | `startup_windows.go`, `startup_other.go` | Starting at login |
 
-### The three servers
+### The servers
 
 The first two are also served on the user's Tailscale network, on ports 80 and 13391, if they connect it. That is separate from the friends' tunnels.
 
@@ -72,8 +73,9 @@ The first two are also served on the user's Tailscale network, on ports 80 and 1
 | Page (`web.go`, `signin.go`) | `127.0.0.1:13390`, or wherever `--listen` says | Whoever has the username and password. Commands use a token from `control.json` instead |
 | Apps (`apps.go`) | `:13391`, off by default | The local network, with a login |
 | Friends (`search.go`, `node.go`) | Inside the encrypted tunnel only | Friends, identified by their tunnel key, and unused invites, which can only pair |
+| Guests (`direct.go`) | Inside a tunnel of its own, only while there are guests | People beyond our friends, each with a key for one book's files |
 
-Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `search`, `books`, `shared-books`, `book/{id}`, `book/{id}/cover` and `book/{id}/{file}`.
+Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `search`, `books`, `shared-books`, `book/{id}`, `book/{id}/cover`, `book/{id}/{file}` and `book/{id}/direct`. Guests can only make `hello` and `book/it/{file}`.
 
 ### Words used in the code
 
@@ -83,6 +85,7 @@ Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `sear
 - **Place:** how far someone is in a book. The type is `Progress`.
 - **Wide:** to do with friends of friends, and people further away. `ShareWide` lets them find our books, and is off by default. `NearOnly` turns off seeing theirs and passing things along, which are on by default.
 - **Onward:** what a friend lets us pass along, or what we pass along to them. **Steps** are how many friends passed a book along.
+- **Guest:** someone we don't know who may fetch one book from us directly. The one asking has a **link**.
 - **Sitting:** one time that someone listened to something, for statistics.
 - **Relay:** usually one of Tailscale's servers. In `scopeRelay` and `relayed`, it means a friend passing books along.
 
@@ -100,6 +103,9 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 - **Searches go one step past a friend, never further.** A `scopeRelay` request must not be passed on, must only be answered if `ShareWide` is on, and isn't sent to friends who said it's off (`friendsOnward`).
 - **Lists go up to `maxSteps`, and only with agreement.** Our own books go in `shared-books` only if `ShareWide` is on, and requests for them are checked again every time (`resolve`). Never pass along what's in a friend's `books`, because they may not have agreed to it.
 - **The same books must always give the same list** (`listFor`). Lists go round in circles of friends, and would otherwise never stop changing.
+- **Direct connections need both ends to agree,** as they show each other's IP address. `Direct` is off by default, and `State.direct` also checks `HideIP`. Don't start a connection, or answer an introduction, without checking it.
+- **Never give a stranger our usual address or key.** Friends all know it, so it would say who we are. Guests get a server with a new identity, and links use a new key.
+- **Check the relay in a stranger's address** (`checkRelay`). It could otherwise make us connect to devices on the user's network.
 - **Keep error details to ourselves.** Friends get general messages; details go to `logf`.
 
 ### Keys and logins

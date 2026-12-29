@@ -328,6 +328,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 		URL                string
 		HasServer, HideIP  bool
 		SeeWide, ShareWide bool // friends of friends
+		Direct             bool
 		Service, Startup   bool
 		Name               string // to sign in with
 		Tail               tailnetStatus
@@ -336,7 +337,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 	}{URL: r.PostFormValue("url"), Service: s.service, Startup: startsAtLogin(), Tail: s.tail.status(r.Context()), AppsPort: appsPort}
 	st := s.n.state()
 	d.HasServer, d.HideIP = st.Server != nil, st.HideIP
-	d.SeeWide, d.ShareWide = !st.NearOnly, st.ShareWide
+	d.SeeWide, d.ShareWide, d.Direct = !st.NearOnly, st.ShareWide, st.Direct
 	if st.Page != nil {
 		d.Name = st.Page.Name
 	}
@@ -505,13 +506,13 @@ func (s *web) changeApps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *web) savePrivacy(w http.ResponseWriter, r *http.Request) {
-	see, share, hide := r.PostFormValue("seewide") != "", r.PostFormValue("sharewide") != "", r.PostFormValue("hideip") != ""
-	changed := hide != s.n.state().HideIP
-	if err := s.n.update(func(st *State) error { st.NearOnly, st.ShareWide, st.HideIP = !see, share, hide; return nil }); err != nil {
+	on := func(name string) bool { return r.PostFormValue(name) != "" }
+	reach := Reach{SeeWide: on("seewide"), ShareWide: on("sharewide"), Direct: on("direct"), HideIP: on("hideip")}
+	changed := reach.HideIP != s.n.state().HideIP
+	if err := s.n.SetReach(reach); err != nil {
 		s.settingsPage(w, r, "", err.Error())
 		return
 	}
-	s.n.checkNow() // tells friends whether to send their friends' searches
 	notice := "Saved."
 	if changed {
 		notice = "Saved. The change to your IP address setting takes effect when you restart Shelfcat."

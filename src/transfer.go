@@ -66,6 +66,8 @@ type resumer struct {
 	stop  context.CancelFunc // ends the current connection
 	stall *time.Timer        // calls stop if nothing arrives for a while
 	fails int                // in a row, without receiving anything
+	link  *directLink        // to whoever has it, if there is or will be one
+	near  bool               // whether body comes through it
 
 	failed bool // gave up, for a reason on the friend's side
 }
@@ -84,17 +86,27 @@ func (r *resumer) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		var err error
+		if r.body != nil && !r.near && r.link != nil && r.link.ready.Load() != nil && r.f.Size-r.at > worthMoving {
+			r.Close() // carry on directly
+		}
 		if r.body == nil {
 			err = r.connect()
 		}
 		if err == nil {
-			r.stall.Reset(stallAfter)
+			limit := stallAfter
+			if r.near {
+				limit = nearStall // there's another way to get it
+			}
+			r.stall.Reset(limit)
 			var got int
 			got, err = r.body.Read(p[:min(int64(len(p)), r.f.Size-r.at)])
 			r.stall.Stop() // whoever is reading may take their time
 			if got > 0 {
 				r.at += int64(got)
 				r.fails = 0
+				if r.near {
+					r.link.touch()
+				}
 				return got, nil // any error will come up again on the next read
 			}
 			if err == nil {
@@ -104,6 +116,9 @@ func (r *resumer) Read(p []byte) (int, error) {
 		r.Close()
 		if r.ctx.Err() != nil {
 			return 0, r.ctx.Err()
+		}
+		if r.near {
+			r.link.fail()
 		}
 		r.fails++
 		if r.fails >= maxFails || errors.Is(err, errNotFound) {
@@ -125,7 +140,21 @@ func (r *resumer) connect() error {
 	if r.at > 0 {
 		want, byteRange = http.StatusPartialContent, fmt.Sprintf("bytes=%d-", r.at)
 	}
-	res, err := r.s.n.openFrom(ctx, r.s.name, r.s.id, r.f.ID, byteRange)
+	var res *http.Response
+	r.link, r.near = r.s.n.directTo(r.s.name+"/"+r.s.id), false
+	if r.link != nil && r.link.ready.Load() != nil {
+		var err error
+		if res, err = r.link.open(ctx, r.f.ID, byteRange); err == nil {
+			r.near = true
+		} else if ctx.Err() == nil {
+			r.s.n.logf("the direct connection stopped working: %v", err)
+			r.link.fail()
+		}
+	}
+	var err error
+	if !r.near {
+		res, err = r.s.n.openFrom(ctx, r.s.name, r.s.id, r.f.ID, byteRange)
+	}
 	if err != nil {
 		return err
 	}

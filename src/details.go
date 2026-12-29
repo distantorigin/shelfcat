@@ -251,11 +251,15 @@ func (n *Node) openFrom(ctx context.Context, name, id, file, byteRange string) (
 	if name == "" {
 		return n.lib.OpenFile(ctx, id, file, byteRange)
 	}
+	return n.ask(ctx, name, bookPath+url.PathEscape(id)+"/"+url.PathEscape(file), rangeHeader(byteRange))
+}
+
+func rangeHeader(byteRange string) http.Header {
 	h := http.Header{}
 	if byteRange != "" {
 		h.Set("Range", byteRange)
 	}
-	return n.ask(ctx, name, bookPath+url.PathEscape(id)+"/"+url.PathEscape(file), h)
+	return h
 }
 
 type cover struct {

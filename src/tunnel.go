@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"sync"
@@ -44,6 +46,33 @@ func (r *remote) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	return s.tr.RoundTrip(req)
+}
+
+// ask sends a request and checks for errors.
+func (r *remote) ask(ctx context.Context, method, path string, header http.Header, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://shelfcat"+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if header != nil {
+		req.Header = header
+	}
+	res, err := r.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	switch res.StatusCode {
+	case http.StatusOK, http.StatusPartialContent:
+		return res, nil
+	case http.StatusNotFound:
+		err = errNotFound
+	case http.StatusNotModified:
+		err = errNotModified
+	default:
+		err = fmt.Errorf("replied %s", res.Status)
+	}
+	res.Body.Close()
+	return nil, err
 }
 
 // session returns a session that isn't known to be dead.
@@ -163,7 +192,8 @@ type peerCtxKey struct{}
 // peerListener labels each connection with the key the tunnel authenticated.
 type peerListener struct {
 	net.Listener
-	n *Node
+	n   *Node
+	srv *tailcat.Server
 }
 
 func (l *peerListener) Accept() (net.Conn, error) {
@@ -172,7 +202,7 @@ func (l *peerListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		k, ok := l.n.srv.PeerKey(c.RemoteAddr())
+		k, ok := l.srv.PeerKey(c.RemoteAddr())
 		if !ok {
 			c.Close()
 			continue
@@ -200,6 +230,12 @@ func (c *peerConn) Close() error {
 
 // disconnect cuts off a peer that lookup no longer recognizes.
 func (n *Node) disconnect(k key.NodePublic) {
+	n.hangUp(k)
+	n.srv.DisconnectClient(k)
+}
+
+// hangUp closes a peer's open connections.
+func (n *Node) hangUp(k key.NodePublic) {
 	n.mu.Lock()
 	var cs []*peerConn
 	for c := range n.conns {
@@ -211,5 +247,4 @@ func (n *Node) disconnect(k key.NodePublic) {
 	for _, c := range cs {
 		c.Close()
 	}
-	n.srv.DisconnectClient(k)
 }

@@ -131,17 +131,17 @@ func TestSettingsPage(t *testing.T) {
 		t.Error("settings that don't work replaced ones that do")
 	}
 
-	const see, shareOn, hide = `aria-describedby="seehelp" checked`, `aria-describedby="sharehelp" checked`, `aria-describedby="hidehelp" checked`
-	if page := s.get(t, "/settings"); !strings.Contains(page, see) || strings.Contains(page, shareOn) || strings.Contains(page, hide) {
+	const see, shareOn, direct, hide = `aria-describedby="seehelp" checked`, `aria-describedby="sharehelp" checked`, `aria-describedby="directhelp" checked`, `aria-describedby="hidehelp" checked`
+	if page := s.get(t, "/settings"); !strings.Contains(page, see) || strings.Contains(page, shareOn) || strings.Contains(page, direct) || strings.Contains(page, hide) {
 		t.Error("at first, only seeing friends of friends should be on")
 	}
-	_, b = s.post(t, "/privacy", url.Values{"sharewide": {"1"}, "hideip": {"1"}})
+	_, b = s.post(t, "/privacy", url.Values{"sharewide": {"1"}, "direct": {"1"}, "hideip": {"1"}})
 	want(t, "privacy", string(b), "when you restart Shelfcat")
-	if st := n.state(); !st.NearOnly || !st.ShareWide || !st.HideIP {
+	if st := n.state(); !st.NearOnly || !st.ShareWide || !st.Direct || st.direct() || !st.HideIP {
 		t.Errorf("saved near=%v share=%v hide=%v", st.NearOnly, st.ShareWide, st.HideIP)
 	}
 	page := s.get(t, "/settings")
-	want(t, "checked boxes", page, shareOn, hide)
+	want(t, "checked boxes", page, shareOn, direct, hide)
 	if strings.Contains(page, see) {
 		t.Error("a box that was cleared is still checked")
 	}
