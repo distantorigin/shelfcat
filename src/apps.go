@@ -51,6 +51,7 @@ type playSession struct {
 	from              float64  // where it started
 	player            string
 	started           time.Time
+	reply             obj // what we said when it started; never changed
 
 	// Guarded by appServer.mu.
 	updated  time.Time
@@ -119,6 +120,7 @@ func newAppServer(n *Node) *appServer {
 	user("GET /api/items/{id}/file/{file}/download", a.file)
 	user("GET /api/items/{id}/ebook", a.file)
 	user("GET /api/items/{id}/ebook/{file}", a.file)
+	user("GET /api/podcasts/{id}/episode/{episode}", a.getEpisode)
 	user("GET /api/session/{id}", a.getSession)
 	user("POST /api/session/{id}/sync", a.syncSession)
 	user("POST /api/session/{id}/close", a.syncSession)

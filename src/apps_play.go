@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -57,6 +58,22 @@ func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
 
 	s.from, s.player = s.current, shorten(req.MediaPlayer, 100)
 
+	device := obj{"id": s.id, "userId": l.ID, "deviceId": s.device, "manufacturer": "", "model": "", "sdkVersion": 0, "clientVersion": ""}
+	for _, k := range []string{"manufacturer", "model", "sdkVersion", "clientVersion", "clientName", "deviceName"} {
+		if v, ok := req.DeviceInfo[k]; ok && v != nil {
+			device[k] = v
+		}
+	}
+	item := a.expandedJSON(o)
+	s.reply = obj{
+		"id": s.id, "userId": l.ID, "libraryId": item["libraryId"], "libraryItemId": it.ID, "bookId": it.ID, "episodeId": orNil(epID),
+		"mediaType": mediaType(it.Podcast), "mediaMetadata": item["media"].(obj)["metadata"], "chapters": chapters,
+		"displayTitle": title, "displayAuthor": it.Author, "coverPath": item["media"].(obj)["coverPath"], "duration": total,
+		"playMethod": 0, "mediaPlayer": req.MediaPlayer, "deviceInfo": device, "serverVersion": absVersion,
+		"date": now.Format(time.DateOnly), "dayOfWeek": now.Weekday().String(), "timeListening": 0, "startTime": s.current,
+		"currentTime": s.current, "startedAt": now.UnixMilli(), "updatedAt": now.UnixMilli(), "audioTracks": tracks, "libraryItem": item,
+	}
+
 	a.mu.Lock()
 	for id, old := range a.sessions {
 		if old.login == l.ID && old.device == s.device && s.device != "" || now.Sub(old.updated) > 36*time.Hour {
@@ -65,22 +82,7 @@ func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
 	}
 	a.sessions[s.id] = s
 	a.mu.Unlock()
-
-	device := obj{"id": s.id, "userId": l.ID, "deviceId": s.device, "manufacturer": "", "model": "", "sdkVersion": 0, "clientVersion": ""}
-	for _, k := range []string{"manufacturer", "model", "sdkVersion", "clientVersion"} {
-		if v, ok := req.DeviceInfo[k]; ok && v != nil {
-			device[k] = v
-		}
-	}
-	item := a.expandedJSON(o)
-	send(w, obj{
-		"id": s.id, "userId": l.ID, "libraryId": item["libraryId"], "libraryItemId": it.ID, "bookId": it.ID, "episodeId": orNil(epID),
-		"mediaType": mediaType(it.Podcast), "mediaMetadata": item["media"].(obj)["metadata"], "chapters": chapters,
-		"displayTitle": title, "displayAuthor": it.Author, "coverPath": item["media"].(obj)["coverPath"], "duration": total,
-		"playMethod": 0, "mediaPlayer": req.MediaPlayer, "deviceInfo": device, "serverVersion": absVersion,
-		"date": now.Format(time.DateOnly), "dayOfWeek": now.Weekday().String(), "timeListening": 0, "startTime": s.current,
-		"currentTime": s.current, "startedAt": now.UnixMilli(), "updatedAt": now.UnixMilli(), "audioTracks": tracks, "libraryItem": item,
-	})
+	send(w, s.reply)
 }
 
 func (a *appServer) session(r *http.Request, l *Login) *playSession {
@@ -98,10 +100,11 @@ func (a *appServer) getSession(w http.ResponseWriter, r *http.Request, l *Login)
 		a.refuse(w, errNotFound)
 		return
 	}
+	out := maps.Clone(s.reply)
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	send(w, obj{"id": s.id, "userId": l.ID, "libraryItemId": s.item.ID, "episodeId": orNil(s.episode), "duration": s.duration,
-		"currentTime": s.current, "timeListening": s.listened, "startedAt": s.started.UnixMilli(), "updatedAt": s.updated.UnixMilli()})
+	out["currentTime"], out["timeListening"], out["updatedAt"] = s.current, s.listened, s.updated.UnixMilli()
+	a.mu.Unlock()
+	send(w, out)
 }
 
 // syncSession hears from an app every few seconds while it plays, and when
@@ -143,7 +146,7 @@ func (a *appServer) syncSession(w http.ResponseWriter, r *http.Request, l *Login
 		}
 		a.tell(l.ID, "user_item_progress_updated", obj{"id": p["id"], "sessionId": s.id, "deviceDescription": "", "data": p})
 	}
-	send(w, obj{})
+	w.Write([]byte("OK"))
 }
 
 // progress updates someone's place and returns the new record.

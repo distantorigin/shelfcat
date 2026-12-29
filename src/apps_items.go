@@ -143,19 +143,7 @@ func (a *appServer) expandedJSON(o *openItem) obj {
 	}
 
 	meta["publisher"], meta["publishedYear"] = orNil(o.Publisher), orNil(o.Year)
-	authors, narrators, series := []obj{}, []string{}, []obj{}
-	for _, name := range o.authors {
-		authors = append(authors, obj{"id": a.authorID(name), "name": name})
-	}
-	for _, name := range strings.Split(o.Narrator, ", ") {
-		if name != "" {
-			narrators = append(narrators, name)
-		}
-	}
-	if o.series != "" {
-		series = append(series, obj{"id": a.seriesID(o.series), "name": o.series, "sequence": orNil(o.number)})
-	}
-	meta["authors"], meta["narrators"], meta["series"] = authors, narrators, series
+	a.addPeople(meta, o.item)
 	tracks, total := o.trackList()
 	audio := []obj{}
 	for i, f := range o.tracks() {
@@ -173,6 +161,26 @@ func (a *appServer) expandedJSON(o *openItem) obj {
 			"addedAt": o.Added, "updatedAt": o.Added}
 	}
 	return out
+}
+
+// addPeople adds the lists that go with the names in a description.
+func (a *appServer) addPeople(meta obj, it *item) {
+	authors, series := []obj{}, []obj{}
+	for _, name := range it.authors {
+		authors = append(authors, obj{"id": a.authorID(name), "name": name})
+	}
+	if it.series != "" {
+		series = append(series, a.inSeries(it))
+	}
+	meta["authors"], meta["narrators"], meta["series"] = authors, append([]string{}, it.narrators()...), series
+}
+
+func (a *appServer) inSeries(it *item) obj {
+	return obj{"id": a.seriesID(it.series), "name": it.series, "nameIgnorePrefix": it.series, "sequence": orNil(it.number)}
+}
+
+func (it *item) narrators() []string {
+	return slices.DeleteFunc(strings.Split(it.Narrator, ", "), func(s string) bool { return s == "" })
 }
 
 // find looks up the item in a request's path.
@@ -245,6 +253,25 @@ func (a *appServer) getItems(w http.ResponseWriter, r *http.Request, l *Login) {
 	}
 	wg.Wait()
 	send(w, obj{"libraryItems": append([]obj{}, slices.DeleteFunc(found, func(o obj) bool { return o == nil })...)})
+}
+
+func (a *appServer) getEpisode(w http.ResponseWriter, r *http.Request, l *Login) {
+	it, err := a.find(r, l)
+	var o *openItem
+	if err == nil {
+		o, err = a.n.OpenItem(r.Context(), it)
+	}
+	if err != nil {
+		a.refuse(w, err)
+		return
+	}
+	for i, e := range o.Episodes {
+		if a.n.catalog.episodeID(o.item, e) == r.PathValue("episode") {
+			send(w, a.episodeJSON(o, e, i+1))
+			return
+		}
+	}
+	a.refuse(w, errNotFound)
 }
 
 func (a *appServer) cover(w http.ResponseWriter, r *http.Request) {

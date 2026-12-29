@@ -144,6 +144,12 @@ When you add tests:
 
 `real_test.go` is skipped unless `SHELFCAT_TEST_ABS` is set to the folder of a built copy of Audiobookshelf's source. It needs `ffmpeg` and `ffprobe`, and Node, whose location can go in `SHELFCAT_TEST_NODE`. Run it after changing how Shelfcat talks to Audiobookshelf, because the pretend one only covers what it was written to copy.
 
+With the same settings, `compare_test.go` sends the same requests to a real Audiobookshelf and to a Shelfcat that shares it, and fails if their replies differ. Run it after changing what the apps server says:
+
+    go test -count=1 -run TestSameAsAudiobookshelf ./src
+
+If a difference is meant to be there, add it to `meantToDiffer` with the reason. Audiobookshelf's own tests can't be used for this, because they call its code directly.
+
 ## Style
 
 - Match the code around you: short functions, short names, and `// ---- Heading ----` between sections of a file.

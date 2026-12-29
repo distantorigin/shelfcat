@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -138,9 +139,14 @@ func TestAppLibraryRoutes(t *testing.T) {
 	var home []string
 	shelves := p.json("GET", lib+"/personalized", nil)["list"]
 	for i := range count(shelves) {
-		home = append(home, fmt.Sprint(at(shelves, i, "id"), ": ", titles(at(shelves, i, "entities"))))
+		var names []string
+		for j := range count(at(shelves, i, "entities")) {
+			e := at(shelves, i, "entities", j)
+			names = append(names, fmt.Sprint(cmp.Or(at(e, "name"), at(e, "media", "metadata", "title"))))
+		}
+		home = append(home, fmt.Sprint(at(shelves, i, "id"), ": ", strings.Join(names, ", ")))
 	}
-	if want := []string{"continue-listening: Alpha", "recently-added: Beta, Gamma, Alpha", "discover: Gamma", "listen-again: Beta"}; !slices.Equal(home, want) {
+	if want := []string{"continue-listening: Alpha", "recently-added: Beta, Gamma, Alpha", "recent-series: Saga", "discover: Gamma", "listen-again: Beta", "newest-authors: Ann Lee, Bo Day, Cy Fox"}; !slices.Equal(home, want) {
 		t.Errorf("home: %q\nwant: %q", home, want)
 	}
 

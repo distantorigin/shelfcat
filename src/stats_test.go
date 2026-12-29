@@ -19,8 +19,8 @@ func TestListeningHistory(t *testing.T) {
 
 	s := p.json("POST", "/api/items/"+id+"/play", obj{"mediaPlayer": "exo"})
 	sync := fmt.Sprintf("/api/session/%s/sync", s["id"])
-	p.json("POST", sync, obj{"currentTime": 10, "timeListened": 10})
-	p.json("POST", sync, obj{"currentTime": 30, "timeListened": 15})
+	p.status("POST", sync, obj{"currentTime": 10, "timeListened": 10})
+	p.status("POST", sync, obj{"currentTime": 30, "timeListened": 15})
 	p.json("POST", "/api/items/"+id+"/play", obj{}) // opened, but not played
 	now := time.Now()
 	offline := obj{"id": "off", "libraryItemId": id, "currentTime": 5, "startTime": 2, "timeListening": 3, "duration": 60,

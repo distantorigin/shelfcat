@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/base64"
 	mrand "math/rand/v2"
 	"net/http"
@@ -89,38 +90,109 @@ func (a *appServer) libraryRoutes(user func(string, func(http.ResponseWriter, *h
 	lib("/collections", empty)
 	lib("/playlists", empty)
 	lib("/recent-episodes", func(w http.ResponseWriter, r *http.Request, l *Login, v *view, podcasts bool) {
-		send(w, obj{"episodes": []any{}, "limit": 0, "page": 0})
+		page, limit := pageOf(r)
+		send(w, obj{"episodes": []any{}, "limit": limit, "page": page})
 	})
+	lib("/narrators", func(w http.ResponseWriter, r *http.Request, l *Login, v *view, podcasts bool) {
+		out := []obj{}
+		for _, g := range narrators(v.in(podcasts, "")) {
+			out = append(out, obj{"id": url.QueryEscape(base64.StdEncoding.EncodeToString([]byte(g.name))), "name": g.name, "numBooks": len(g.items)})
+		}
+		send(w, obj{"narrators": out})
+	})
+	lib("/stats", a.libraryStats)
+	lib("/series/{id}", func(w http.ResponseWriter, r *http.Request, l *Login, v *view, podcasts bool) {
+		a.oneSeries(w, r, l, v)
+	})
+	// Nobody can make these here, so there aren't any.
+	user("GET /api/collections", func(w http.ResponseWriter, r *http.Request, l *Login) { send(w, obj{"collections": []any{}}) })
+	user("GET /api/playlists", func(w http.ResponseWriter, r *http.Request, l *Login) { send(w, obj{"playlists": []any{}}) })
 
 	user("GET /api/series/{id}", func(w http.ResponseWriter, r *http.Request, l *Login) {
-		for _, g := range a.series(a.n.View(r.Context()).in(false, "sequence")) {
-			if g.id == r.PathValue("id") {
-				o, ids := a.seriesJSON(g), []string{}
-				done := []string{}
-				for _, it := range g.items {
-					ids = append(ids, it.ID)
-					if p, ok := a.n.places.get(l.ID, it.ID, ""); ok && p.Finished {
-						done = append(done, it.ID)
-					}
-				}
-				o["progress"] = obj{"libraryItemIds": ids, "libraryItemIdsFinished": done, "isFinished": len(done) == len(ids)}
-				send(w, o)
-				return
-			}
-		}
-		http.Error(w, "Not found", http.StatusNotFound)
+		a.oneSeries(w, r, l, a.n.View(r.Context()))
 	})
 	user("GET /api/authors/{id}", func(w http.ResponseWriter, r *http.Request, l *Login) {
 		for _, g := range a.authors(a.n.View(r.Context()).in(false, "")) {
 			if g.id == r.PathValue("id") {
 				o := a.authorJSON(g)
 				o["libraryItems"] = a.listJSON(g.items)
+				if strings.Contains(r.FormValue("include"), "series") {
+					in := []obj{}
+					for _, s := range a.series(a.n.View(r.Context()).in(false, "sequence")) {
+						s.items = slices.DeleteFunc(s.items, func(it *item) bool { return !slices.Contains(g.items, it) })
+						if len(s.items) > 0 {
+							in = append(in, obj{"id": s.id, "name": s.name, "items": a.seriesItems(s.items)})
+						}
+					}
+					o["series"] = in
+				}
 				send(w, o)
 				return
 			}
 		}
 		http.Error(w, "Not found", http.StatusNotFound)
 	})
+}
+
+func (a *appServer) oneSeries(w http.ResponseWriter, r *http.Request, l *Login, v *view) {
+	for _, g := range a.series(v.in(false, "sequence")) {
+		if g.id == r.PathValue("id") {
+			o, ids := a.seriesJSON(g), []string{}
+			done := []string{}
+			for _, it := range g.items {
+				ids = append(ids, it.ID)
+				if p, ok := a.n.places.get(l.ID, it.ID, ""); ok && p.Finished {
+					done = append(done, it.ID)
+				}
+			}
+			o["progress"] = obj{"libraryItemIds": ids, "libraryItemIdsFinished": done, "isFinished": len(done) == len(ids)}
+			send(w, o)
+			return
+		}
+	}
+	http.Error(w, "Not found", http.StatusNotFound)
+}
+
+// seriesItems lists books with their number in the series they're shown in.
+func (a *appServer) seriesItems(items []*item) []obj {
+	out := a.listJSON(items)
+	for i, it := range items {
+		out[i]["media"].(obj)["metadata"].(obj)["series"] = a.inSeries(it)
+	}
+	return out
+}
+
+func (a *appServer) libraryStats(w http.ResponseWriter, r *http.Request, l *Login, v *view, podcasts bool) {
+	items, authors := slices.Clone(v.in(podcasts, "")), a.authors(v.in(podcasts, ""))
+	var size int64
+	var seconds float64
+	for _, it := range items {
+		size += it.Size
+		seconds += it.Seconds
+	}
+	top := func(what string, value func(*item) float64) []obj {
+		slices.SortStableFunc(items, func(a, b *item) int { return cmp.Compare(value(b), value(a)) })
+		out := []obj{}
+		for _, it := range items[:min(len(items), 10)] {
+			out = append(out, obj{"id": it.ID, "title": it.Title, what: value(it)})
+		}
+		return out
+	}
+	o := obj{
+		"largestItems": top("size", func(it *item) float64 { return float64(it.Size) }),
+		"longestItems": top("duration", func(it *item) float64 { return it.Seconds }),
+		"totalItems":   len(items), "totalSize": size, "totalDuration": seconds, "numAudioTracks": len(items),
+		"totalGenres": 0, "genresWithCount": []any{},
+	}
+	if !podcasts {
+		slices.SortStableFunc(authors, func(a, b group) int { return len(b.items) - len(a.items) })
+		most := []obj{}
+		for _, g := range authors[:min(len(authors), 10)] {
+			most = append(most, obj{"id": g.id, "name": g.name, "count": len(g.items)})
+		}
+		o["totalAuthors"], o["authorsWithCount"] = len(authors), most
+	}
+	send(w, o)
 }
 
 func pageOf(r *http.Request) (page, limit int) {
@@ -151,7 +223,9 @@ func paged(r *http.Request, results any, total int) obj {
 func (a *appServer) items(w http.ResponseWriter, r *http.Request, l *Login, v *view, podcasts bool) {
 	order := r.FormValue("sort")
 	all := v.in(podcasts, order)
-	if f := r.FormValue("filter"); f != "" && f != "all" {
+	f := r.FormValue("filter")
+	inSeries := strings.HasPrefix(f, "series.")
+	if f != "" && f != "all" {
 		keep := a.filter(f, l)
 		var some []*item
 		for _, it := range all {
@@ -159,7 +233,7 @@ func (a *appServer) items(w http.ResponseWriter, r *http.Request, l *Login, v *v
 				some = append(some, it)
 			}
 		}
-		if strings.HasPrefix(f, "series.") && order != "addedAt" {
+		if inSeries && order != "addedAt" {
 			slices.SortStableFunc(some, func(a, b *item) int { return compareNumbers(a.number, b.number) })
 		}
 		all = some
@@ -172,9 +246,60 @@ func (a *appServer) items(w http.ResponseWriter, r *http.Request, l *Login, v *v
 		all = slices.Clone(all)
 		slices.Reverse(all)
 	}
-	p := paged(r, a.listJSON(cut(r, all)), len(all))
+	list := a.listJSON
+	collapse := r.FormValue("collapseseries") == "1" && !podcasts && !inSeries
+	if inSeries {
+		list = func(items []*item) []obj {
+			out := a.listJSON(items)
+			for i, it := range items {
+				if it.series != "" {
+					out[i]["media"].(obj)["metadata"].(obj)["series"] = a.inSeries(it)
+				}
+			}
+			return out
+		}
+	}
+	var whole map[string]group
+	if collapse {
+		all, whole = a.collapse(all)
+	}
+	results := list(cut(r, all))
+	if collapse {
+		for i, it := range cut(r, all) {
+			if g, ok := whole[it.ID]; ok {
+				ids := []string{}
+				for _, b := range g.items {
+					ids = append(ids, b.ID)
+				}
+				results[i]["collapsedSeries"] = obj{"id": g.id, "name": g.name, "nameIgnorePrefix": g.name, "libraryItemIds": ids, "numBooks": len(ids), "sequence": orNil(it.number)}
+			}
+		}
+	}
+	p := paged(r, results, len(all))
+	p["collapseseries"] = collapse
 	p["mediaType"] = mediaType(podcasts)
 	send(w, p)
+}
+
+// collapse leaves one book for each series, and says which series they stand for.
+func (a *appServer) collapse(items []*item) (out []*item, whole map[string]group) {
+	whole = map[string]group{}
+	series := map[string]group{}
+	for _, g := range a.series(items) {
+		series[g.id] = g
+	}
+	for _, it := range items {
+		if it.series != "" {
+			g, ok := series[a.seriesID(it.series)]
+			if !ok {
+				continue // its series is there already
+			}
+			delete(series, g.id)
+			whole[it.ID] = g
+		}
+		out = append(out, it)
+	}
+	return out, whole
 }
 
 func mediaType(podcasts bool) string {
@@ -239,19 +364,13 @@ func (a *appServer) filterData(v *view, podcasts bool) obj {
 		}
 		return out
 	}
-	seen, narrators := map[string]bool{}, []string{}
-	for _, it := range items {
-		for _, s := range strings.Split(it.Narrator, ", ") {
-			if s != "" && !seen[s] {
-				seen[s] = true
-				narrators = append(narrators, s)
-			}
-		}
+	readers := []string{}
+	for _, g := range narrators(items) {
+		readers = append(readers, g.name)
 	}
-	slices.Sort(narrators)
 	authors, series := a.authors(items), a.series(items)
 	return obj{
-		"authors": names(authors), "series": names(series), "narrators": narrators, "genres": []any{}, "tags": []any{},
+		"authors": names(authors), "series": names(series), "narrators": readers, "genres": []any{}, "tags": []any{},
 		"languages": []any{}, "publishers": []any{}, "publishedDecades": []any{}, "bookCount": len(items),
 		"authorCount": len(authors), "seriesCount": len(series), "podcastCount": 0, "numIssues": 0, "loadedAt": time.Now().UnixMilli(),
 	}
@@ -277,6 +396,10 @@ func (a *appServer) series(items []*item) []group {
 		}
 		return []string{it.series}
 	})
+}
+
+func narrators(items []*item) []group {
+	return groupBy(items, func(s string) string { return s }, (*item).narrators)
 }
 
 // groupBy keeps the order of items within each group.
@@ -330,7 +453,11 @@ func (a *appServer) search(w http.ResponseWriter, r *http.Request, l *Login, v *
 	found := a.n.SearchItems(r.Context(), query, podcasts)
 	hits := []obj{}
 	for _, it := range found[:min(len(found), limit)] {
-		hits = append(hits, obj{"libraryItem": a.itemJSON(it)})
+		o := a.itemJSON(it)
+		if !podcasts {
+			a.addPeople(o["media"].(obj)["metadata"].(obj), it)
+		}
+		hits = append(hits, obj{"libraryItem": o})
 	}
 	if podcasts {
 		send(w, obj{"podcast": hits, "tags": []any{}, "genres": []any{}, "episodes": []any{}})
@@ -341,7 +468,7 @@ func (a *appServer) search(w http.ResponseWriter, r *http.Request, l *Login, v *
 		name := " " + normal(g.name)
 		return len(want) > 0 && !slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(name, " "+w) })
 	}
-	authors, series, narrators := []obj{}, []obj{}, []obj{}
+	authors, series, readers := []obj{}, []obj{}, []obj{}
 	for _, g := range a.authors(v.in(false, "")) {
 		if matches(g) && len(authors) < limit {
 			authors = append(authors, a.authorJSON(g))
@@ -354,15 +481,12 @@ func (a *appServer) search(w http.ResponseWriter, r *http.Request, l *Login, v *
 			series = append(series, obj{"series": o, "books": a.listJSON(g.items)})
 		}
 	}
-	byNarrator := groupBy(found, func(s string) string { return s }, func(it *item) []string {
-		return slices.DeleteFunc(strings.Split(it.Narrator, ", "), func(s string) bool { return s == "" })
-	})
-	for _, g := range byNarrator {
-		if matches(g) && len(narrators) < limit {
-			narrators = append(narrators, obj{"name": g.name, "numBooks": len(g.items)})
+	for _, g := range narrators(found) {
+		if matches(g) && len(readers) < limit {
+			readers = append(readers, obj{"name": g.name, "numBooks": len(g.items)})
 		}
 	}
-	send(w, obj{"book": hits, "narrators": narrators, "tags": []any{}, "genres": []any{}, "series": series, "authors": authors})
+	send(w, obj{"book": hits, "narrators": readers, "tags": []any{}, "genres": []any{}, "series": series, "authors": authors})
 }
 
 // shelves is the home page of the apps.
@@ -409,6 +533,25 @@ func (a *appServer) shelves(w http.ResponseWriter, r *http.Request, l *Login, v 
 	slices.Reverse(newest)
 	shelf("recently-added", "Recently Added", "LabelRecentlyAdded", kind, a.listJSON(newest), len(recent))
 
+	// groups shows the series or authors of the newest books.
+	groups := func(id, label, key, typ string, gs []group, show func(group) obj) {
+		added := func(g group) (at int64) {
+			for _, it := range g.items {
+				at = max(at, it.Added)
+			}
+			return at
+		}
+		slices.SortStableFunc(gs, func(a, b group) int { return cmp.Compare(added(b), added(a)) })
+		var list []obj
+		for _, g := range gs[:min(len(gs), limit)] {
+			list = append(list, show(g))
+		}
+		shelf(id, label, key, typ, list, len(gs))
+	}
+	if !podcasts {
+		groups("recent-series", "Recent Series", "LabelRecentSeries", "series", a.series(v.in(false, "sequence")), a.seriesJSON)
+	}
+
 	var fresh []*item
 	for _, it := range recent {
 		if !touched[it.ID] {
@@ -418,6 +561,9 @@ func (a *appServer) shelves(w http.ResponseWriter, r *http.Request, l *Login, v 
 	mrand.Shuffle(len(fresh), func(i, j int) { fresh[i], fresh[j] = fresh[j], fresh[i] })
 	shelf("discover", "Discover", "LabelDiscover", kind, a.listJSON(fresh[:min(len(fresh), limit)]), len(fresh))
 	shelf("listen-again", "Listen Again", "LabelListenAgain", playing, first(again), len(again))
+	if !podcasts {
+		groups("newest-authors", "Newest Authors", "LabelNewestAuthors", "authors", a.authors(recent), a.authorJSON)
+	}
 	send(w, out)
 }
 

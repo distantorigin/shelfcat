@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -320,6 +321,83 @@ func (r *Listener) sat(it *item, now sitting, seconds float64, at time.Time) {
 	}
 	r.Sessions = slices.Insert(r.Sessions, pos, &now)
 	r.Sessions = r.Sessions[max(0, len(r.Sessions)-maxSittings):]
+}
+
+// year sums up a year, as Audiobookshelf does. The time comes from every day,
+// but the favourites only from the sittings we still have.
+func (r *Listener) year(year int) obj {
+	var total, podcasts float64
+	months, books := map[int]float64{}, map[string]bool{}
+	for day, s := range r.Days {
+		if at, err := time.Parse(time.DateOnly, day); err == nil && at.Year() == year {
+			total += s
+			months[int(at.Month())-1] += s
+		}
+	}
+	authors, narrators := map[string]float64{}, map[string]float64{}
+	covers, finishedCovers, sittings := []string{}, []string{}, 0
+	for _, s := range r.Sessions {
+		if time.UnixMilli(s.Updated).Year() != year {
+			continue
+		}
+		sittings++
+		if s.Book.Podcast {
+			podcasts += s.Seconds
+			continue
+		}
+		books[s.Item] = true
+		for to, names := range map[*map[string]float64]string{&authors: s.Book.Author, &narrators: s.Book.Narrator} {
+			for _, name := range strings.Split(names, ", ") {
+				if name != "" {
+					(*to)[name] += s.Seconds
+				}
+			}
+		}
+		if s.Book.Cover && len(covers) < 25 && !slices.Contains(covers, s.Item) {
+			covers = append(covers, s.Item)
+		}
+	}
+	finished, longest := 0, obj(nil)
+	for _, p := range r.Progress {
+		if !p.Finished || p.Book.Podcast || time.UnixMilli(p.Ended).Year() != year {
+			continue
+		}
+		finished++
+		if d := math.Round(p.Duration); d > 0 && (longest == nil || d > longest["duration"].(float64)) {
+			longest = obj{"id": p.Item, "title": p.Book.Title, "duration": d, "finishedAt": time.UnixMilli(p.Ended).UTC().Format(time.RFC3339)}
+		}
+		if p.Book.Cover && len(finishedCovers) < 5 {
+			finishedCovers = append(finishedCovers, p.Item)
+			covers = slices.DeleteFunc(covers, func(id string) bool { return id == p.Item })
+		}
+	}
+	top := func(m map[string]float64) (out []obj) {
+		out = []obj{}
+		for _, name := range slices.SortedFunc(maps.Keys(m), func(a, b string) int { return cmp.Or(cmp.Compare(m[b], m[a]), strings.Compare(a, b)) }) {
+			out = append(out, obj{"name": name, "time": math.Round(m[name])})
+		}
+		return out[:min(len(out), 3)]
+	}
+	var narrator, month any
+	if t := top(narrators); len(t) > 0 {
+		narrator = t[0]
+	}
+	most := 0.0
+	for m, s := range months {
+		if s > most {
+			most, month = s, obj{"month": m, "time": math.Round(s)}
+		}
+	}
+	var long any
+	if longest != nil {
+		long = longest
+	}
+	return obj{
+		"totalListeningSessions": sittings, "totalListeningTime": math.Round(total), "totalPodcastListeningTime": math.Round(podcasts),
+		"totalBookListeningTime": math.Round(max(0, total-podcasts)), "topAuthors": top(authors), "topGenres": []any{},
+		"mostListenedNarrator": narrator, "mostListenedMonth": month, "numBooksFinished": finished, "numBooksListened": len(books),
+		"longestAudiobookFinished": long, "booksWithCovers": covers, "finishedBooksWithCovers": finishedCovers,
+	}
 }
 
 // ---- Keeping in step with our own Audiobookshelf ----

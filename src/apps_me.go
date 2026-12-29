@@ -120,6 +120,35 @@ func (a *appServer) meRoutes(user func(string, func(http.ResponseWriter, *http.R
 		w.Write([]byte("OK"))
 	})
 
+	bookmarks := func(w http.ResponseWriter, r *http.Request, l *Login) {
+		out, id := []Bookmark{}, r.PathValue("id")
+		places.with(l.ID, func(rec *Listener) {
+			for _, b := range rec.Bookmarks {
+				if id == "" || b.LibraryItemID == id {
+					out = append(out, b)
+				}
+			}
+		})
+		send(w, obj{"bookmarks": out})
+	}
+	user("GET /api/me/bookmarks", bookmarks)
+	user("GET /api/me/bookmarks/{id}", bookmarks)
+
+	// We don't suggest the next in a series, so there's nothing to hide.
+	series := func(w http.ResponseWriter, r *http.Request, l *Login) { send(w, a.user(l)) }
+	user("GET /api/me/series/{id}/remove-from-continue-listening", series)
+	user("GET /api/me/series/{id}/readd-to-continue-listening", series)
+
+	user("GET /api/me/stats/year/{year}", func(w http.ResponseWriter, r *http.Request, l *Login) {
+		year, err := strconv.Atoi(r.PathValue("year"))
+		if err != nil || year < 2000 || year > 9999 {
+			http.Error(w, "Invalid year", http.StatusBadRequest)
+			return
+		}
+		var out obj
+		places.with(l.ID, func(rec *Listener) { out = rec.year(year) })
+		send(w, out)
+	})
 	user("GET /api/me/listening-stats", func(w http.ResponseWriter, r *http.Request, l *Login) {
 		week, items := map[string]float64{}, obj{}
 		var total, today float64
@@ -133,7 +162,11 @@ func (a *appServer) meRoutes(user func(string, func(http.ResponseWriter, *http.R
 				}
 			}
 			for id, h := range rec.Books {
-				items[id] = obj{"id": id, "timeListening": h.Seconds, "mediaMetadata": obj{"title": h.Title, "authorName": h.Author}}
+				b := Book{Title: h.Title, Author: h.Author}
+				if i := slices.IndexFunc(rec.Sessions, func(s *sitting) bool { return s.Item == id }); i >= 0 {
+					b = rec.Sessions[i].Book
+				}
+				items[id] = obj{"id": id, "timeListening": h.Seconds, "mediaMetadata": a.heardJSON(b)}
 			}
 		})
 		for d, s := range days {
@@ -144,7 +177,8 @@ func (a *appServer) meRoutes(user func(string, func(http.ResponseWriter, *http.R
 		today = days[time.Now().Format(time.DateOnly)]
 		send(w, obj{"totalTime": total, "items": items, "days": days, "dayOfWeek": week, "today": today, "recentSessions": recent})
 	})
-	user("GET /api/me/listening-sessions", func(w http.ResponseWriter, r *http.Request, l *Login) {
+	sessions := func(w http.ResponseWriter, r *http.Request, l *Login) {
+		id, episode := r.PathValue("id"), r.PathValue("episode")
 		page, _ := strconv.Atoi(r.FormValue("page"))
 		per, _ := strconv.Atoi(r.FormValue("itemsPerPage"))
 		if per <= 0 {
@@ -153,13 +187,32 @@ func (a *appServer) meRoutes(user func(string, func(http.ResponseWriter, *http.R
 		page, per = max(0, min(page, maxSittings)), min(per, maxSittings)
 		out, total := []obj{}, 0
 		places.with(l.ID, func(rec *Listener) {
-			total = len(rec.Sessions)
-			for i := total - 1 - page*per; i >= 0 && len(out) < per; i-- {
-				out = append(out, a.sittingJSON(l, rec.Sessions[i]))
+			for _, s := range slices.Backward(rec.Sessions) {
+				if id != "" && (s.Item != id || s.Episode != episode) {
+					continue
+				}
+				if total >= page*per && len(out) < per {
+					out = append(out, a.sittingJSON(l, s))
+				}
+				total++
 			}
 		})
 		send(w, obj{"total": total, "numPages": (total + per - 1) / per, "page": page, "itemsPerPage": per, "sessions": out})
-	})
+	}
+	user("GET /api/me/listening-sessions", sessions)
+	user("GET /api/me/item/listening-sessions/{id}", sessions)
+	user("GET /api/me/item/listening-sessions/{id}/{episode}", sessions)
+}
+
+// heardJSON describes something in someone's statistics.
+func (a *appServer) heardJSON(b Book) obj {
+	if b.Podcast {
+		return obj{"title": b.Title, "author": b.Author, "genres": []any{}, "explicit": false, "type": "episodic"}
+	}
+	meta := obj{"title": b.Title, "authorName": b.Author, "narratorName": b.Narrator, "seriesName": b.Series,
+		"genres": []any{}, "explicit": false, "abridged": false}
+	a.addPeople(meta, a.n.catalog.newItem(b, itemKey(&b)))
+	return meta
 }
 
 func (a *appServer) sittingJSON(l *Login, s *sitting) obj {
@@ -171,9 +224,8 @@ func (a *appServer) sittingJSON(l *Login, s *sitting) obj {
 	return obj{
 		"id": s.ID, "userId": l.ID, "libraryId": a.libraryID(s.Book.Podcast), "libraryItemId": s.Item, "bookId": orNil(s.Item),
 		"episodeId": orNil(s.Episode), "mediaType": mediaType(s.Book.Podcast), "chapters": []any{},
-		"mediaMetadata": obj{"title": s.Book.Title, "authorName": s.Book.Author, "author": s.Book.Author, "narratorName": s.Book.Narrator, "seriesName": s.Book.Series},
-		"displayTitle":  title, "displayAuthor": s.Book.Author, "coverPath": nil, "duration": s.Duration, "playMethod": 0,
-		"mediaPlayer": s.Player, "deviceInfo": obj{}, "serverVersion": absVersion, "date": at.Format(time.DateOnly),
+		"mediaMetadata": a.heardJSON(s.Book), "displayTitle": title, "displayAuthor": s.Book.Author, "coverPath": nil, "duration": s.Duration, "playMethod": 0,
+		"mediaPlayer": s.Player, "deviceInfo": obj{"id": s.ID, "userId": l.ID, "deviceId": "", "clientName": s.Player}, "serverVersion": absVersion, "date": at.Format(time.DateOnly),
 		"dayOfWeek": at.Weekday().String(), "timeListening": s.Seconds, "startTime": s.From, "currentTime": s.To,
 		"startedAt": s.Started, "updatedAt": s.Updated,
 	}

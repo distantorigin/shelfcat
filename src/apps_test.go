@@ -220,7 +220,7 @@ func TestAppBrowsesAndPlays(t *testing.T) {
 	if got, _ := io.ReadAll(p.do("GET", at(s, "audioTracks", 0, "contentUrl").(string), nil).Body); !bytes.Equal(got, two) {
 		t.Errorf("episode: %d bytes", len(got))
 	}
-	p.json("POST", fmt.Sprintf("/api/session/%s/sync", s["id"]), obj{"currentTime": 20, "timeListened": 5})
+	p.status("POST", fmt.Sprintf("/api/session/%s/sync", s["id"]), obj{"currentTime": 20, "timeListened": 5})
 	shelves := p.json("GET", pods+"/personalized", nil)
 	if at(shelves, "list", 0, "id") != "continue-listening" || at(shelves, "list", 0, "entities", 0, "recentEpisode", "title") != "Second" {
 		t.Errorf("home: %v", shelves)
@@ -354,7 +354,7 @@ func TestPlaces(t *testing.T) {
 
 	s := p.json("POST", "/api/items/"+id+"/play", obj{"deviceInfo": obj{"deviceId": "d"}})
 	sync := fmt.Sprintf("/api/session/%s/sync", s["id"])
-	p.json("POST", sync, obj{"currentTime": 25.5, "timeListened": 10, "duration": 60})
+	p.status("POST", sync, obj{"currentTime": 25.5, "timeListened": 10, "duration": 60})
 	select {
 	case m := <-mine:
 		if !strings.Contains(m, "user_item_progress_updated") || !strings.Contains(m, "25.5") {
@@ -408,11 +408,11 @@ func TestPlaces(t *testing.T) {
 
 	// Near the end counts as finished; going back undoes that.
 	sync = fmt.Sprintf("/api/session/%s/sync", s["id"])
-	p.json("POST", sync, obj{"currentTime": 55, "timeListened": 1})
+	p.status("POST", sync, obj{"currentTime": 55, "timeListened": 1})
 	if v := p.json("GET", "/api/me/progress/"+id, nil); v["isFinished"] != true || v["progress"] != 1.0 {
 		t.Errorf("near the end: %v", v)
 	}
-	p.json("POST", sync, obj{"currentTime": 30, "timeListened": 1})
+	p.status("POST", sync, obj{"currentTime": 30, "timeListened": 1})
 	if v := p.json("GET", "/api/me/progress/"+id, nil); v["isFinished"] != false || v["progress"] != 0.5 {
 		t.Errorf("after going back: %v", v)
 	}
