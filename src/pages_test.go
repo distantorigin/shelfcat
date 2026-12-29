@@ -269,7 +269,7 @@ func TestTransfersPage(t *testing.T) {
 func TestEveryButtonNeedsToken(t *testing.T) {
 	t.Parallel()
 	n, s := start(t, newDir(t, testRelay(t)))
-	forms := strings.Fields("/invite /join /remove /settings /add /download /transfers /privacy /apps /startup /stop /signout /account /tailscale")
+	forms := strings.Fields("/invite /join /remove /settings /add /download /listened /transfers /privacy /apps /startup /stop /signout /account /tailscale")
 	var all string
 	share(t, n, newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0}))
 	if err := n.SetApps(true); err != nil {

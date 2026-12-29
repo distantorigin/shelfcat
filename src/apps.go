@@ -48,6 +48,8 @@ type playSession struct {
 	epTitle           string
 	duration          float64
 	tracks            []string // file IDs
+	from              float64  // where it started
+	player            string
 	started           time.Time
 
 	// Guarded by appServer.mu.

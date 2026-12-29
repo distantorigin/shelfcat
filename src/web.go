@@ -97,6 +97,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.form("/settings", s.saveSettings)
 	s.form("/add", s.add)
 	s.form("/download", s.download)
+	s.form("/listened", s.listened)
 	s.form("/transfers", s.changeTransfer)
 	s.form("/privacy", s.savePrivacy)
 	s.mux.HandleFunc("GET /apps", func(w http.ResponseWriter, r *http.Request) { s.appsPage(w, r, "", "", nil) })
@@ -441,7 +442,12 @@ func (s *web) appsPage(w http.ResponseWriter, r *http.Request, notice, problem s
 		Logins    []*Login
 		Made      *madeLogin
 		Tail      string
-	}{st.Apps.On, s.appAddresses(r), st.Apps.Logins, made, ""}
+		Listened  map[string]string // by login ID
+		Page      string            // on the page, if that isn't one of the logins
+	}{st.Apps.On, s.appAddresses(r), st.Apps.Logins, made, "", map[string]string{}, s.listeningText(onPage)}
+	for _, l := range st.Apps.Logins {
+		d.Listened[l.ID] = s.listeningText(l.ID)
+	}
 	if host := s.tail.status(r.Context()).Host; host != "" {
 		d.Tail = "http://" + net.JoinHostPort(host, strconv.Itoa(appsPort))
 		d.Addresses = slices.DeleteFunc(d.Addresses, func(a string) bool { return a == d.Tail })
@@ -450,6 +456,16 @@ func (s *web) appsPage(w http.ResponseWriter, r *http.Request, notice, problem s
 		problem = err.Error()
 	}
 	s.render(w, "apps", page{Title: "Apps", Notice: notice, Error: problem, Data: d})
+}
+
+// listeningText sums up someone's statistics, or is empty if there are none.
+func (s *web) listeningText(login string) (out string) {
+	s.n.places.with(login, func(rec *Listener) {
+		if total, _ := rec.dayTotals(); lengthText(total) != "" {
+			out = lengthText(total) + " in all, " + cmp.Or(lengthText(rec.recent(7, time.Now())), "none") + " in the last 7 days"
+		}
+	})
+	return out
 }
 
 type madeLogin struct{ Name, Password string }

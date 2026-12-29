@@ -83,6 +83,7 @@ Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `sear
 - **Place:** how far someone is in a book. The type is `Progress`.
 - **Wide:** to do with friends of friends, and people further away. `ShareWide` lets them find our books, and is off by default. `NearOnly` turns off seeing theirs and passing things along, which are on by default.
 - **Onward:** what a friend lets us pass along, or what we pass along to them. **Steps** are how many friends passed a book along.
+- **Sitting:** one time that someone listened to something, for statistics.
 - **Relay:** usually one of Tailscale's servers. In `scopeRelay` and `relayed`, it means a friend passing books along.
 
 ## Rules to keep

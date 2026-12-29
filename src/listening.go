@@ -67,7 +67,23 @@ type Listener struct {
 	Books     map[string]heard   // and by item
 	Dropped   map[string]int64   `json:",omitempty"` // when places were discarded, by key
 	Offline   []heard            // recent sessions reported by apps that were offline
+	Sessions  []*sitting         `json:",omitempty"` // the latest, oldest first
 }
+
+// sitting is one time that someone listened to something.
+type sitting struct {
+	ID               string
+	Item             string
+	Episode, EpTitle string `json:",omitempty"`
+	Book             Book
+	Player           string `json:",omitempty"`
+	Duration         float64
+	From, To         float64 // places in the book
+	Seconds          float64 // listened, in real time
+	Started, Updated int64   // Unix milliseconds
+}
+
+const maxSittings = 300 // for each login
 
 type heard struct {
 	ID, Title, Author string
@@ -275,6 +291,35 @@ func (r *Listener) listened(it *item, seconds float64, at time.Time) {
 	r.Days[at.Format(time.DateOnly)] += seconds
 	h := r.Books[it.ID]
 	r.Books[it.ID] = heard{ID: it.ID, Title: it.Title, Author: it.Author, Seconds: h.Seconds + seconds}
+}
+
+// sat adds to someone's statistics, and to the sitting that now has this ID.
+func (r *Listener) sat(it *item, now sitting, seconds float64, at time.Time) {
+	r.listened(it, seconds, at)
+	i := slices.IndexFunc(r.Sessions, func(s *sitting) bool { return s.ID == now.ID })
+	if i < 0 && seconds <= 0 {
+		return // opened, but not listened to
+	}
+	now.Item, now.Book, now.Updated = it.ID, it.Book, at.UnixMilli()
+	now.Seconds = max(0, min(clampSeconds(seconds), 24*3600))
+	if now.Started <= 0 || now.Started > now.Updated {
+		now.Started = now.Updated
+	}
+	if i >= 0 {
+		old := r.Sessions[i]
+		now.Seconds += old.Seconds
+		now.From, now.Started = old.From, min(old.Started, now.Started)
+		if old.Updated > now.Updated {
+			now.To, now.Updated = old.To, old.Updated
+		}
+		r.Sessions = slices.Delete(r.Sessions, i, i+1)
+	}
+	pos := len(r.Sessions)
+	for pos > 0 && r.Sessions[pos-1].Updated > now.Updated {
+		pos-- // an app may only now report what it played offline
+	}
+	r.Sessions = slices.Insert(r.Sessions, pos, &now)
+	r.Sessions = r.Sessions[max(0, len(r.Sessions)-maxSittings):]
 }
 
 // ---- Keeping in step with our own Audiobookshelf ----
@@ -488,6 +533,14 @@ func (a *Apps) byID(id string) *Login {
 		}
 	}
 	return nil
+}
+
+// recent adds up the last days, including today.
+func (r *Listener) recent(days int, now time.Time) (total float64) {
+	for i := range days {
+		total += r.Days[now.AddDate(0, 0, -i).Format(time.DateOnly)]
+	}
+	return total
 }
 
 func (r *Listener) dayTotals() (total float64, days map[string]float64) {

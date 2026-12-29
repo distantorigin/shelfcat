@@ -100,6 +100,14 @@ You need the address, username, and password that your friend made for you. You 
 4. In the app, add a server with the address your friend sent.
 5. Sign in with the username and password they gave you.
 
+## See how much you've listened
+
+Shelfcat counts listening time for each login, by day and by book, and keeps a list of the latest 300 times someone listened. You can see your own in the app's statistics. Shelfcat's **Apps** page shows the totals for every login.
+
+Listening in the browser counts too. To add it to a login's statistics, give the login the same name you use to sign in to Shelfcat's page.
+
+These statistics stay on the computer running Shelfcat. They aren't sent to your Audiobookshelf server or to friends.
+
 ## Keep your place
 
 Shelfcat keeps a separate place in each book for each login, on the computer running it.

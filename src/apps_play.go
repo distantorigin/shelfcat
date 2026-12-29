@@ -55,6 +55,8 @@ func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
 		}
 	}
 
+	s.from, s.player = s.current, shorten(req.MediaPlayer, 100)
+
 	a.mu.Lock()
 	for id, old := range a.sessions {
 		if old.login == l.ID && old.device == s.device && s.device != "" || now.Sub(old.updated) > 36*time.Hour {
@@ -125,6 +127,7 @@ func (a *appServer) syncSession(w http.ResponseWriter, r *http.Request, l *Login
 	if u.TimeListened != nil {
 		s.listened += clampSeconds(*u.TimeListened)
 	}
+	sat := sitting{ID: s.id, Episode: s.episode, EpTitle: s.epTitle, Player: s.player, Duration: s.duration, From: s.from, To: s.current, Started: s.started.UnixMilli()}
 	if closing {
 		delete(a.sessions, s.id)
 	}
@@ -136,7 +139,7 @@ func (a *appServer) syncSession(w http.ResponseWriter, r *http.Request, l *Login
 		}
 		p := a.progress(l, s.item, s.episode, s.epTitle, progressUpdate{CurrentTime: u.CurrentTime, Duration: length}, now)
 		if u.TimeListened != nil {
-			a.n.places.change(l.ID, func(rec *Listener) { rec.listened(s.item, *u.TimeListened, now) })
+			a.n.places.change(l.ID, func(rec *Listener) { rec.sat(s.item, sat, *u.TimeListened, now) })
 		}
 		a.tell(l.ID, "user_item_progress_updated", obj{"id": p["id"], "sessionId": s.id, "deviceDescription": "", "data": p})
 	}
@@ -168,10 +171,11 @@ func (a *appServer) progress(l *Login, it *item, episode, epTitle string, u prog
 // ---- Listening that happened offline ----
 
 type offlineSession struct {
-	ID, LibraryItemID, EpisodeID         string
-	DisplayTitle                         string
-	CurrentTime, TimeListening, Duration float64
-	StartedAt, UpdatedAt                 int64
+	ID, LibraryItemID, EpisodeID string
+	DisplayTitle, MediaPlayer    string
+	StartTime, CurrentTime       float64
+	TimeListening, Duration      float64
+	StartedAt, UpdatedAt         int64
 }
 
 func (a *appServer) offlineSession(w http.ResponseWriter, r *http.Request, l *Login) {
@@ -237,7 +241,12 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 			rec.Offline = append(rec.Offline, heard{ID: shorten(s.ID, 100), Seconds: total})
 			rec.Offline = rec.Offline[max(0, len(rec.Offline)-500):]
 		}
-		rec.listened(it, total-before, at)
+		sat := sitting{ID: shorten(s.ID, 100), Episode: s.EpisodeID, Duration: clampSeconds(s.Duration), From: clampSeconds(s.StartTime), To: clampSeconds(s.CurrentTime), Started: s.StartedAt}
+		if s.EpisodeID != "" {
+			sat.EpTitle = shorten(s.DisplayTitle, 500)
+		}
+		sat.Player = shorten(s.MediaPlayer, 100)
+		rec.sat(it, sat, total-before, at)
 	})
 	return obj{"id": s.ID, "success": true, "progressSynced": newer}
 }

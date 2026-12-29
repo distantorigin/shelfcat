@@ -1,4 +1,4 @@
-{{define "apps"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
+{{define "apps"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}{{$listened := .Listened}}
 <h1>Audiobookshelf apps</h1>
 <p>Shelfcat can act as an Audiobookshelf server that holds your books and all your friends' books. Anyone you give a login can use it from an ordinary Audiobookshelf app, without having Shelfcat themselves.</p>
 {{with .Made}}<div class="note" role="status"><p>Login for {{.Name}}. The password is only shown now:</p>
@@ -11,6 +11,7 @@
 <h2>Logins</h2>
 <p>Each person's place in their books is saved separately, on this computer. Use the same name as your Audiobookshelf user, and your place in books you own stays the same in both.</p>
 {{if .Logins}}<ul class="plain">{{range .Logins}}<li class="book"><h3>{{.Name}}</h3>
+{{with index $listened .ID}}<p>Listened: {{.}}</p>{{end}}
 <form method="post" action="/apps" class="row"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="id" value="{{.ID}}">
 <button name="do" value="reset" aria-label="Make a new password for {{.Name}}">New password</button>
 <button name="do" value="remove" aria-label="Remove {{.Name}} and their saved places">Remove, with saved places</button></form></li>
@@ -18,6 +19,8 @@
 <form method="post" action="/apps"><input type="hidden" name="token" value="{{$token}}">
 <label for="lname">Name for a new login</label>
 <div class="row"><input id="lname" name="name" required maxlength="50" autocomplete="off"><button name="do" value="add">Make login</button></div></form>
+{{with .Page}}<h2>Listening on this page</h2>
+<p>{{.}}. This is kept apart, because no login has the name you sign in to this page with.</p>{{end}}
 <h2>Turn off</h2>
 <form method="post" action="/apps"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="off">Stop letting apps connect</button></form>
 {{else}}

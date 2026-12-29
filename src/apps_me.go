@@ -124,8 +124,14 @@ func (a *appServer) meRoutes(user func(string, func(http.ResponseWriter, *http.R
 		week, items := map[string]float64{}, obj{}
 		var total, today float64
 		var days map[string]float64
+		recent := []obj{}
 		places.with(l.ID, func(rec *Listener) {
 			total, days = rec.dayTotals()
+			for _, s := range slices.Backward(rec.Sessions) {
+				if len(recent) < 10 {
+					recent = append(recent, a.sittingJSON(l, s))
+				}
+			}
 			for id, h := range rec.Books {
 				items[id] = obj{"id": id, "timeListening": h.Seconds, "mediaMetadata": obj{"title": h.Title, "authorName": h.Author}}
 			}
@@ -136,11 +142,41 @@ func (a *appServer) meRoutes(user func(string, func(http.ResponseWriter, *http.R
 			}
 		}
 		today = days[time.Now().Format(time.DateOnly)]
-		send(w, obj{"totalTime": total, "items": items, "days": days, "dayOfWeek": week, "today": today, "recentSessions": []any{}})
+		send(w, obj{"totalTime": total, "items": items, "days": days, "dayOfWeek": week, "today": today, "recentSessions": recent})
 	})
 	user("GET /api/me/listening-sessions", func(w http.ResponseWriter, r *http.Request, l *Login) {
-		send(w, obj{"total": 0, "numPages": 0, "page": 0, "itemsPerPage": 10, "sessions": []any{}})
+		page, _ := strconv.Atoi(r.FormValue("page"))
+		per, _ := strconv.Atoi(r.FormValue("itemsPerPage"))
+		if per <= 0 {
+			per = 10
+		}
+		page, per = max(0, min(page, maxSittings)), min(per, maxSittings)
+		out, total := []obj{}, 0
+		places.with(l.ID, func(rec *Listener) {
+			total = len(rec.Sessions)
+			for i := total - 1 - page*per; i >= 0 && len(out) < per; i-- {
+				out = append(out, a.sittingJSON(l, rec.Sessions[i]))
+			}
+		})
+		send(w, obj{"total": total, "numPages": (total + per - 1) / per, "page": page, "itemsPerPage": per, "sessions": out})
 	})
+}
+
+func (a *appServer) sittingJSON(l *Login, s *sitting) obj {
+	title := s.Book.Title
+	if s.Episode != "" {
+		title = s.EpTitle
+	}
+	at := time.UnixMilli(s.Updated)
+	return obj{
+		"id": s.ID, "userId": l.ID, "libraryId": a.libraryID(s.Book.Podcast), "libraryItemId": s.Item, "bookId": orNil(s.Item),
+		"episodeId": orNil(s.Episode), "mediaType": mediaType(s.Book.Podcast), "chapters": []any{},
+		"mediaMetadata": obj{"title": s.Book.Title, "authorName": s.Book.Author, "author": s.Book.Author, "narratorName": s.Book.Narrator, "seriesName": s.Book.Series},
+		"displayTitle":  title, "displayAuthor": s.Book.Author, "coverPath": nil, "duration": s.Duration, "playMethod": 0,
+		"mediaPlayer": s.Player, "deviceInfo": obj{}, "serverVersion": absVersion, "date": at.Format(time.DateOnly),
+		"dayOfWeek": at.Weekday().String(), "timeListening": s.Seconds, "startTime": s.From, "currentTime": s.To,
+		"startedAt": s.Started, "updatedAt": s.Updated,
+	}
 }
 
 func (a *appServer) setProgress(r *http.Request, l *Login, u progressUpdate) error {

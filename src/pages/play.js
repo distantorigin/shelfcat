@@ -5,7 +5,7 @@
   if (!audio) return
   // key names the book or episode. files are in order, and starts says when in
   // the book each begins, if that's known. asked means a link chose the place.
-  const { key, base, files, starts, asked } = JSON.parse(audio.dataset.book)
+  const { key, base, files, starts, asked, item, episode, sitting, token } = JSON.parse(audio.dataset.book)
   let { part } = JSON.parse(audio.dataset.book)
   const slack = 0.5 // as in play.go
   let settled = false // whether currentTime is a place someone has got to
@@ -29,6 +29,26 @@
     if (!settled || audio.ended) return
     saved = Date.now()
     store({ file: files[part], at: audio.currentTime, time: starts ? now() : null })
+  }
+
+  // Statistics: how long someone has really listened since the last report.
+  let heard = 0
+  let since = 0 // when we last added to it, or 0 if nothing is playing
+  let reported = Date.now()
+  const count = (going) => {
+    const t = performance.now()
+    if (since) heard += Math.min(t - since, 5000) / 1000 // more means the computer slept
+    since = going ? t : 0
+  }
+  const report = () => {
+    reported = Date.now()
+    const seconds = heard
+    if (seconds < 1) return
+    heard = 0
+    const body = new URLSearchParams({ token, item, episode, sitting, seconds: seconds.toFixed(1), at: now().toFixed(1) })
+    fetch('/listened', { method: 'POST', body, keepalive: true })
+      .then((r) => { if (!r.ok) throw r.status })
+      .catch(() => { heard += seconds }) // add it to the next one
   }
 
   // show marks the current chapter or part, and says what's next.
@@ -64,19 +84,33 @@
     go(i, Math.max(0, time - starts[i]))
   }
 
-  audio.addEventListener('playing', () => { settled = true })
+  audio.addEventListener('playing', () => {
+    settled = true
+    count(true)
+  })
+  audio.addEventListener('waiting', () => count(false))
   audio.addEventListener('timeupdate', () => {
     if (!settled) return
     show()
+    if (since) count(true)
+    if (Date.now() - reported > 30000) report()
     if (Date.now() - saved > 5000) save()
   })
-  audio.addEventListener('pause', save)
+  audio.addEventListener('pause', () => {
+    count(false)
+    save()
+    report()
+  })
   audio.addEventListener('seeked', () => { // also when a file opens partway through
     settled = true
     show()
     save()
   })
-  window.addEventListener('pagehide', save)
+  window.addEventListener('pagehide', () => {
+    count(false)
+    save()
+    report()
+  })
   audio.addEventListener('ended', () => {
     if (part + 1 < files.length) go(part + 1, 0)
     else store(null) // next time, start again

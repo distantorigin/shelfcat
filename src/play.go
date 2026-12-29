@@ -49,6 +49,12 @@ type forScript struct {
 	Starts []float64 `json:"starts"` // null if they aren't known
 	Part   int       `json:"part"`   // from 0
 	Asked  bool      `json:"asked"`  // for this place, instead of the saved one
+
+	// For reporting how long someone listened.
+	Item    string `json:"item"`
+	Episode string `json:"episode"`
+	Sitting string `json:"sitting"`
+	Token   string `json:"token"`
 }
 
 func (d player) ForScript() (string, error) {
@@ -77,9 +83,10 @@ func (s *web) playPage(w http.ResponseWriter, r *http.Request) {
 	// Only this page may load anything, and only from here. The nonce allows
 	// the one script tag in the template.
 	d := player{item: it, Nonce: rand.Text()}
-	d.script = forScript{Key: "place/" + it.ID, Base: "/play/" + it.ID + "/", Asked: r.FormValue("at")+r.FormValue("part") != ""}
+	d.script = forScript{Key: "place/" + it.ID, Base: "/play/" + it.ID + "/", Asked: r.FormValue("at")+r.FormValue("part") != "",
+		Item: it.ID, Sitting: rand.Text(), Token: *s.pageToken.Load()}
 	h := w.Header()
-	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'; script-src 'nonce-"+d.Nonce+"'")
+	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+"; media-src 'self'; img-src 'self'; connect-src 'self'; script-src 'nonce-"+d.Nonce+"'")
 	if it.Podcast {
 		d.episodes(s.n, o, r.FormValue("episode"))
 	} else {
@@ -166,6 +173,7 @@ func (d *player) episodes(n *Node, o *openItem, id string) {
 	if e, ok := n.episode(o, id); ok {
 		d.File, d.At, d.What = o.inos[e.File], "0", e.Title
 		d.script.Key += "/" + id
+		d.script.Episode = id
 		d.script.Files = []string{d.File}
 	}
 	eps := slices.Clone(o.Episodes)
@@ -178,6 +186,53 @@ func (d *player) episodes(n *Node, o *openItem, id string) {
 		}
 		d.Links = append(d.Links, l)
 	}
+}
+
+// onPage is who the statistics for listening on the page belong to, if no
+// login for apps has the same name as the page's.
+const onPage = "page"
+
+func (s *web) listener() string {
+	st := s.n.state()
+	if st.Page != nil {
+		if l := st.Apps.byName(st.Page.Name); l != nil {
+			return l.ID
+		}
+	}
+	return onPage
+}
+
+// listened hears from play.js how long someone has listened since last time.
+// Their place stays in the browser.
+func (s *web) listened(w http.ResponseWriter, r *http.Request) {
+	number := func(name string) float64 {
+		v, _ := strconv.ParseFloat(r.PostFormValue(name), 64)
+		return clampSeconds(v)
+	}
+	it := s.n.Item(r.Context(), r.PostFormValue("item"), nil)
+	if it == nil {
+		http.NotFound(w, r)
+		return
+	}
+	now := time.Now()
+	sat := sitting{ID: shorten(r.PostFormValue("sitting"), 100), Player: "Shelfcat's page", Duration: it.Seconds, To: number("at")}
+	seconds := min(number("seconds"), 3600)
+	sat.From, sat.Started = max(0, sat.To-seconds), now.Add(-time.Duration(seconds*float64(time.Second))).UnixMilli()
+	if id := r.PostFormValue("episode"); id != "" {
+		o, err := s.n.OpenItem(r.Context(), it)
+		if err != nil {
+			s.n.apps.refuse(w, err)
+			return
+		}
+		e, ok := s.n.episode(o, id)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		sat.Episode, sat.EpTitle, sat.Duration = id, e.Title, o.file(e.File).Seconds
+	}
+	s.n.places.change(s.listener(), func(rec *Listener) { rec.sat(it, sat, seconds, now) })
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *web) playScript(w http.ResponseWriter, r *http.Request) {
