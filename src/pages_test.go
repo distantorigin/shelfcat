@@ -426,6 +426,21 @@ func TestEveryButtonNeedsToken(t *testing.T) {
 	}
 }
 
+func TestSettingsWhileServerIsAway(t *testing.T) {
+	t.Parallel()
+	n, s := start(t, newDir(t, testRelay(t)))
+	abs := newFakeABS(t)
+	share(t, n, abs)
+	over := make(chan struct{})
+	t.Cleanup(func() { close(over) })
+	abs.intercept(func(http.ResponseWriter, *http.Request) bool { <-over; return true })
+	began := time.Now()
+	want(t, "settings", s.get(t, "/settings"), abs.URL, "taking a while to answer")
+	if took := time.Since(began); took > 8*time.Second {
+		t.Errorf("took %v", took)
+	}
+}
+
 func TestFailedJoinKeepsCode(t *testing.T) {
 	t.Parallel()
 	_, s := start(t, newDir(t, testRelay(t)))

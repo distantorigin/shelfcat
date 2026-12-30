@@ -460,7 +460,9 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 	}
 	if st.Server != nil {
 		d.URL = cmp.Or(d.URL, st.Server.URL)
-		if libs, err := st.Server.libraries(r.Context()); err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second) // people may be here to fix the address
+		defer cancel()
+		if libs, err := st.Server.libraries(ctx); err == nil {
 			books := choice{"Add books to", "bookto", nil, st.Server.BookTo}
 			podcasts := choice{"Add podcasts to", "podcastto", nil, st.Server.PodcastTo}
 			for _, l := range libs {
@@ -474,6 +476,10 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 				if len(c.Options) > 1 {
 					d.Choices = append(d.Choices, c)
 				}
+			}
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			if notice == "" && problem == "" {
+				problem = "Audiobookshelf is taking a while to answer. Reload this page to choose which library to add books to."
 			}
 		} else if problem == "" {
 			problem = err.Error()
