@@ -371,7 +371,8 @@ func (s *web) invite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *web) join(w http.ResponseWriter, r *http.Request) {
-	if err := s.n.Join(r.Context(), r.PostFormValue("link"), tidyName(r.PostFormValue("name"))); err != nil {
+	// Leaving the page halfway mustn't use up the code for nothing.
+	if err := s.n.Join(context.WithoutCancel(r.Context()), r.PostFormValue("link"), tidyName(r.PostFormValue("name"))); err != nil {
 		s.friendsPage(w, r, "", err.Error())
 		return
 	}
