@@ -664,6 +664,25 @@ func (n *Node) OpenItem(ctx context.Context, it *item) (*openItem, error) {
 
 // openWhere gets an item's details from the best source that ok accepts.
 func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
+	o, err := n.openKnown(ctx, it, ok)
+	c := &n.catalog
+	c.mu.Lock()
+	searched := c.found[it.ID] == it
+	c.mu.Unlock()
+	if !searched || !errors.Is(err, errUnavailable) {
+		return o, err
+	}
+	// Friends forget what they called a book that only a search found.
+	for _, again := range n.SearchItems(ctx, titleQuery(it.Book), section{podcasts: it.Podcast}) {
+		if again.ID == it.ID {
+			return n.openKnown(ctx, again, ok)
+		}
+	}
+	return nil, err
+}
+
+// openKnown does that without searching.
+func (n *Node) openKnown(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
 	err := errUnavailable
 	sources := n.byAvailability(it.sources)
 	last := len(sources)
