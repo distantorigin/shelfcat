@@ -86,6 +86,32 @@ func TestSlowLibraryDoesNotHoldUpSearches(t *testing.T) {
 	}
 }
 
+// Everyone waits once for a friend whose list is slow, and not on every page.
+func TestSlowListIsWaitedForOnce(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	bea, _ := start(t, newDir(t, reg))
+	slow := newFakeABS(t)
+	stallBooks(t, slow)
+	share(t, ann, slow)
+	share(t, bea, newFakeABS(t, fakeBook{"x", "Bea Book", "", "", oneFile([]byte("x")), 0}))
+	pair(t, ann, me, "ann", "me")
+	pair(t, bea, me, "bea", "me")
+	mine := newFakeABS(t) // our own can be slow, too
+	stallBooks(t, mine)
+	share(t, me, mine)
+	onShelf(me)
+	began := time.Now()
+	if got := onShelf(me); got != "Bea Book" {
+		t.Errorf("on the shelf: %q", got)
+	}
+	if took := time.Since(began); took > 4*time.Second {
+		t.Errorf("the second look took %v", took)
+	}
+}
+
 // ---- Too much of everything ----
 
 func TestRepliesAreCutShort(t *testing.T) {

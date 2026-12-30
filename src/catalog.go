@@ -65,6 +65,7 @@ type friendList struct {
 	tag     string
 	due     time.Time
 	loading chan struct{} // closed when the load in progress ends; nil if none
+	began   time.Time     // when we first asked
 	version int           // goes up when books change
 }
 
@@ -294,10 +295,11 @@ func byTitle(a, b *item) int {
 }
 
 // loadLists refreshes friends' lists that are due, in the background. It waits
-// for those it has never had, until ctx ends.
+// for those it has never had, but not for one that has already taken too long.
 func (n *Node) loadLists(ctx context.Context, lists map[string]*friendList, friends []*Friend, path string) {
 	c := &n.catalog
 	var wait []chan struct{}
+	var last time.Time
 	c.mu.Lock()
 	for _, f := range friends {
 		l := lists[f.Name]
@@ -307,13 +309,21 @@ func (n *Node) loadLists(ctx context.Context, lists map[string]*friendList, frie
 		}
 		if l.loading == nil && time.Now().After(l.due) {
 			l.loading = make(chan struct{})
+			if l.began.IsZero() {
+				l.began = time.Now()
+			}
 			go n.loadList(f.Name, l, l.tag)
 		}
 		if l.loading != nil && l.version == 0 {
 			wait = append(wait, l.loading)
+			if l.began.After(last) {
+				last = l.began
+			}
 		}
 	}
 	c.mu.Unlock()
+	ctx, cancel := context.WithDeadline(ctx, last.Add(listWait))
+	defer cancel()
 	for _, w := range wait {
 		select {
 		case <-w:
