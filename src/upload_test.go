@@ -441,6 +441,10 @@ func TestHalfAFileIsKept(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(in.dir, "a.m4b")); string(b) != "hello worl" {
 		t.Errorf("got %q", b)
 	}
+	other := f
+	if other.Seconds = 60; in.partly(other) == in.partly(f) {
+		t.Error("a recording of another length would continue this one")
+	}
 	os.Remove(filepath.Join(in.dir, "a.m4b"))
 	os.WriteFile(filepath.Join(in.dir, "writing"), []byte("something else"), 0o600) // as after a power cut
 	busy, _ := os.Open(filepath.Join(in.dir, "writing"))                            // Windows can't remove it now

@@ -1084,7 +1084,7 @@ func (in *arriving) setSentTo(dir string) error {
 // partly is where part of a file is kept. The name says exactly which file it's
 // from, so that two different ones are never joined.
 func (in *arriving) partly(f BookFile) string {
-	return filepath.Join(in.dir, fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s\n%s\n%d", in.from, f.ID, f.Size))))
+	return filepath.Join(in.dir, fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s\n%s\n%d\n%v", in.from, f.ID, f.Size, f.Seconds))))
 }
 
 // fetch saves files under their names, except those that are there already.
