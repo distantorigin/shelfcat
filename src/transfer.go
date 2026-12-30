@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,6 +39,9 @@ func (n *Node) open(ctx context.Context, b Book, sources []string) (*source, err
 		cancel()
 		if err == nil && b.Seconds > 0 && !slices.ContainsFunc(d.Files, func(f BookFile) bool { return audioTypes[fileType(f.Name)] != "" }) {
 			err = errors.New("no audio")
+		}
+		if err == nil && !b.Podcast && !sameLength(d.seconds(), b.Seconds) {
+			err = errors.New("another recording")
 		}
 		if err == nil && len(d.Files) > 0 {
 			return &source{n, name, id, d.Files}, nil
@@ -326,7 +330,9 @@ func (n *Node) StartTransfer(b Book, sources []string) error {
 	w := Wanted{Ref: rand.Text(), Book: b, Sources: sources}
 	err := n.update(func(st *State) error {
 		st.Queue = slices.DeleteFunc(st.Queue, n.hasEnded)
-		if slices.ContainsFunc(st.Queue, func(o Wanted) bool { return o.Book.key() == b.key() }) {
+		if slices.ContainsFunc(st.Queue, func(o Wanted) bool {
+			return o.Book.key() == b.key() && (b.Podcast || sameLength(o.Book.Seconds, b.Seconds))
+		}) {
 			return errQueued
 		}
 		st.Queue = append(st.Queue, w)
@@ -562,7 +568,7 @@ func (n *Node) withinReach(sources []string) []string {
 func (n *Node) findAgain(ctx context.Context, b Book) []string {
 	for _, r := range n.SearchAll(ctx, titleQuery(b)).Results {
 		if r.key() == b.key() {
-			return r.Sources
+			return slices.AppendSeq(r.Sources, maps.Keys(r.other)) // open looks for the right recording
 		}
 	}
 	return nil
@@ -610,7 +616,11 @@ func (n *Node) keepLiked(login string, it *item) {
 			if it.mine() || slices.ContainsFunc(own, func(b Book) bool { return b.hasAudio() && itemKey(&b) == itemKey(&it.Book) }) {
 				return
 			}
-			err = n.StartTransfer(it.Book, slices.DeleteFunc(slices.Clone(it.sources), isOwn))
+			b := it.Book
+			if p, ok := n.places.get(login, it.ID, ""); ok && p.Duration > 0 {
+				b.Seconds = p.Duration // the recording they listened to
+			}
+			err = n.StartTransfer(b, slices.DeleteFunc(slices.Clone(it.sources), isOwn))
 		}
 		if err != nil {
 			n.logf("adding %q after listening to it: %v", it.Title, err)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -120,7 +121,8 @@ type fakeABS struct {
 	user    string                    // whose key it is
 	places  map[string]map[string]any // that user's progress, by book ID
 	// tweak, if set before sharing, can change how a book is listed.
-	tweak func(id string, item, media, metadata map[string]any)
+	tweak   func(id string, item, media, metadata map[string]any)
+	seconds map[string]float64 // how long each file is, by item, or for all of them with ""
 	// before, if set, may answer a request itself by returning true.
 	before func(w http.ResponseWriter, r *http.Request) bool
 }
@@ -138,6 +140,10 @@ func (a *fakeABS) uploaded() []upload {
 }
 
 const fakeKey = "test-key"
+
+func (a *fakeABS) fileSeconds(id string) float64 {
+	return cmp.Or(a.seconds[id], a.seconds[""], 60)
+}
 
 func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 	t.Helper()
@@ -162,7 +168,13 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 				size += len(f)
 			}
 			meta := m{"title": b.title, "authorName": b.author, "narratorName": b.narrator}
-			media := m{"duration": 3600, "numEpisodes": b.episodes, "metadata": meta}
+			length := 0.0
+			for name := range b.files {
+				if strings.HasSuffix(name, ".mp3") {
+					length += a.fileSeconds(b.id)
+				}
+			}
+			media := m{"duration": cmp.Or(length, 3600), "numEpisodes": b.episodes, "metadata": meta}
 			item := m{"id": b.id, "size": size, "media": media}
 			if a.tweak != nil {
 				a.tweak(b.id, item, media, meta)
@@ -181,7 +193,7 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 		for _, name := range slices.Sorted(maps.Keys(b.files)) {
 			ino := "ino-" + name
 			out = append(out, m{"ino": ino, "metadata": m{"relPath": name, "size": len(b.files[name])}})
-			if audio := (m{"ino": ino, "duration": 60.0}); strings.HasSuffix(name, ".mp3") && b.episodes > 0 {
+			if audio := (m{"ino": ino, "duration": a.fileSeconds(b.id)}); strings.HasSuffix(name, ".mp3") && b.episodes > 0 {
 				episodes = append(episodes, m{"title": strings.TrimSuffix(name, ".mp3"), "audioFile": audio, "publishedAt": 1700000000000})
 			} else if strings.HasSuffix(name, ".mp3") {
 				tracks = append(tracks, audio)

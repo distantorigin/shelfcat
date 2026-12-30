@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -21,14 +22,20 @@ func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
 	if !receive(w, r, &req) {
 		return
 	}
+	a.n.catchUp(r.Context())
 	it, err := a.find(r, l)
 	var o *openItem
 	epID := r.PathValue("episode")
 	if err == nil {
-		o, err = a.n.openWhere(r.Context(), it, func(o *openItem) bool {
+		playable := func(o *openItem) bool {
 			_, ok := a.n.episode(o, epID)
 			return ok || epID == "" && len(o.tracks()) > 0
-		})
+		}
+		only := a.inPlace(l, it)
+		if o, err = a.n.openWhere(r.Context(), only, playable); errors.Is(err, errUnavailable) && only != it && len(only.sources) < len(it.sources) {
+			http.Error(w, "Whoever has the recording you were listening to can't be reached right now. To start another one from the beginning, discard your progress first", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	if err != nil {
 		a.refuse(w, err)
@@ -49,7 +56,6 @@ func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
 		s.tracks = append(s.tracks, t["ino"].(string))
 	}
 	s.duration = total
-	a.n.catchUp(r.Context())
 	if p, ok := a.n.places.get(l.ID, it.ID, epID); ok && !p.Finished {
 		s.current = p.Current
 		if total > 0 && p.Current > total {

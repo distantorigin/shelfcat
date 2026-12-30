@@ -5,8 +5,8 @@
   if (!audio) return
   // key names the book or episode. files are in order, and starts says when in
   // the book each begins, if that's known. asked means a link chose the place.
-  const { key, base, files, starts, asked, item, episode, sitting, token } = JSON.parse(audio.dataset.book)
-  let { part } = JSON.parse(audio.dataset.book)
+  const { base, files, starts, asked, item, episode, sitting, token, length } = JSON.parse(audio.dataset.book)
+  let { key, part } = JSON.parse(audio.dataset.book)
   const slack = 0.5 // as in play.go
   let settled = false // whether currentTime is a place someone has got to
   let saved = 0
@@ -14,7 +14,7 @@
 
   const store = (value) => {
     try {
-      if (value) localStorage.setItem(key, JSON.stringify(value))
+      if (value) localStorage.setItem(key, JSON.stringify({ ...value, length }))
       else localStorage.removeItem(key)
     } catch {} // storage may be full or turned off
   }
@@ -25,6 +25,9 @@
       return null
     }
   }
+  // Another recording of the book, such as an abridged one, has its own place.
+  const before = recall()?.length
+  if (before && length && Math.abs(before - length) > Math.max(60, 0.03 * Math.max(before, length))) key += `/${Math.round(length)}` // as in sameLength
   const now = () => (starts ? starts[part] : 0) + audio.currentTime
   const save = () => {
     if (!settled || audio.ended) return

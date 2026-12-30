@@ -45,6 +45,9 @@ type Progress struct {
 	Synced   int64  `json:",omitempty"`
 	SyncedAs string `json:",omitempty"`
 	There    int64  `json:",omitempty"` // when it changed, according to Audiobookshelf
+	// Apart means that ours is another recording, so discarding this place
+	// leaves the one there alone.
+	Apart bool `json:",omitempty"`
 }
 
 func progressKey(item, episode string) string {
@@ -505,6 +508,9 @@ func (n *Node) keepPlaces(ctx context.Context) {
 func (r *Listener) discard(key string, now time.Time) {
 	if p := r.Progress[key]; p != nil {
 		delete(r.Progress, key)
+		if p.Apart {
+			return
+		}
 		r.Dropped[key] = now.UnixMilli()
 		if delete(r.Undone, key); p.There > 0 {
 			r.Undone[key] = p.There
@@ -583,6 +589,18 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			} else if here != nil && here.Duration > 0 {
 				here.There = 0 // so that discarding it leaves the ebook's place alone
 				continue
+			}
+			// A place in one recording is the wrong part of the book in another.
+			if here != nil {
+				if here.Current > 0 && !here.Finished {
+					copies = slices.DeleteFunc(copies, func(c Book) bool { return !sameLength(c.Seconds, here.Duration) && c.ID != here.SyncedAs })
+				}
+				if apart := len(copies) == 0; here.Apart != apart {
+					here.Apart, n.places.dirty = apart, true
+				}
+				if here.Apart {
+					continue
+				}
 			}
 			// An audiobook can have its ebook with it. Opening that there gives the
 			// book a place at 0, unless it had one.

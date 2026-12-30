@@ -48,6 +48,7 @@ type forScript struct {
 	Starts []float64 `json:"starts"` // null if they aren't known
 	Part   int       `json:"part"`   // from 0
 	Asked  bool      `json:"asked"`  // for this place, instead of the saved one
+	Length float64   `json:"length"` // of the whole book, or 0 if it isn't known
 
 	// For reporting how long someone listened.
 	Item    string `json:"item"`
@@ -125,7 +126,7 @@ func (d *player) book(o *openItem, at float64, part int) {
 		d.script.Files = append(d.script.Files, o.inos[f.ID])
 	}
 	if d.script.Part = part - 1; timed {
-		d.script.Starts = starts
+		d.script.Starts, d.script.Length = starts, total
 	}
 	d.Parts = len(tracks) > 1
 	d.File = d.script.Files[part-1]

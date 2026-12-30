@@ -34,6 +34,37 @@ type item struct {
 	// textOnly means that our own library has the ebook, and someone else has
 	// the audiobook.
 	textOnly bool
+	// other has the lengths of sources that are another recording than the one
+	// that Book describes, such as an abridged one.
+	other map[string]float64
+	// length is that of the only recording to open, if someone has a place in it.
+	length float64
+	whole  *item // with all of the sources, if this has only one recording
+}
+
+// from adds a source of a copy with this length.
+func (it *item) from(source string, seconds float64) {
+	it.sources = append(it.sources, source)
+	if !it.Podcast && !sameLength(seconds, it.Seconds) {
+		if it.other == nil {
+			it.other = map[string]float64{}
+		}
+		it.other[source] = seconds
+	}
+}
+
+// secondsOf is how long the copy from a source is.
+func (it *item) secondsOf(source string) float64 { return cmp.Or(it.other[source], it.Seconds) }
+
+// recording returns it with only the sources of a recording of this length.
+func (it *item) recording(seconds float64) *item {
+	if it == nil || it.Podcast || seconds <= 0 {
+		return it
+	}
+	only := *it
+	only.length, only.whole = seconds, cmp.Or(it.whole, it)
+	only.sources = slices.DeleteFunc(slices.Clone(it.sources), func(s string) bool { return !sameLength(it.secondsOf(s), seconds) })
+	return &only
 }
 
 // mine says whether it's in our own library.
@@ -184,7 +215,7 @@ func (n *Node) View(ctx context.Context) *view {
 			if old := v.byID[it.ID]; old != nil {
 				it.merge(old, source == "")
 			}
-			it.sources = append(it.sources, source+"/"+b.ID)
+			it.from(source+"/"+b.ID, b.Seconds)
 			v.steps[source+"/"+b.ID] = b.Steps
 			v.byID[it.ID] = it
 		}
@@ -290,7 +321,7 @@ func (v *view) search(query string) (out []*item) {
 // merge takes over from an item for the same book that was found earlier. own
 // says whether this copy is ours. Our copies come first.
 func (it *item) merge(old *item, own bool) {
-	it.sources = old.sources
+	it.sources, it.other = old.sources, maps.Clone(old.other)
 	it.textOnly = old.textOnly || !own && old.mine() && !old.hasAudio() && it.hasAudio()
 	added := max(it.Added, old.Added)
 	cover := it.Cover || old.Cover
@@ -472,13 +503,16 @@ func (n *Node) SearchItems(ctx context.Context, query string, k section) []*item
 // has for it, if anything. c.mu must be held.
 func (c *catalog) remember(it *item, r *Result, known *item) {
 	if r.own != "" {
-		it.sources = append(it.sources, "/"+r.own)
+		it.from("/"+r.own, r.ownSeconds)
 	}
 	it.sources = append(it.sources, r.Sources...)
+	for s, seconds := range r.other {
+		it.from(s, seconds)
+	}
 	if known != nil {
 		for _, s := range known.sources {
 			if !slices.Contains(it.sources, s) {
-				it.sources = append(it.sources, s)
+				it.from(s, known.secondsOf(s))
 			}
 		}
 	}
@@ -660,7 +694,7 @@ func (n *Node) openItemFrom(ctx context.Context, it *item, source string) (*open
 	if len(d.Files) == 0 {
 		return nil, errNotFound
 	}
-	o = &openItem{item: it, Details: d, source: source, files: map[string]BookFile{}, inos: map[string]string{}, at: time.Now(),
+	o = &openItem{item: cmp.Or(it.whole, it), Details: d, source: source, files: map[string]BookFile{}, inos: map[string]string{}, at: time.Now(),
 		episodeIDs: c.episodeIDs(it, d.Episodes)}
 	for _, f := range d.Files {
 		ino := c.fileID(it, f)
@@ -708,14 +742,14 @@ func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool)
 	o, err := n.openKnown(ctx, it, ok)
 	c := &n.catalog
 	c.mu.Lock()
-	searched := c.found[it.ID] == it
+	searched := c.found[it.ID] == it || it.length > 0 // someone may have it with closed stacks
 	c.mu.Unlock()
 	if !searched || !errors.Is(err, errUnavailable) {
 		return o, err
 	}
 	// Friends forget what they called a book that only a search found.
-	if again := n.searchFor(ctx, it.ID, &it.Book, errors.Is(err, errNotFound)); again != nil {
-		return n.openKnown(ctx, again, ok)
+	if again := n.searchFor(ctx, it.ID, &it.Book, it.length > 0 || errors.Is(err, errNotFound)); again != nil {
+		return n.openKnown(ctx, again.recording(it.length), ok)
 	}
 	return nil, err
 }
@@ -725,6 +759,21 @@ func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool)
 func (n *Node) openKnown(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
 	var refused, failed error
 	sources := n.byAvailability(it.sources)
+	if len(it.other) > 0 { // rather open what we said it is
+		near := n.withinReach(sources)
+		slices.SortStableFunc(sources, func(a, b string) int {
+			rank := func(s string) int {
+				if !slices.Contains(near, s) {
+					return 2
+				}
+				if it.other[s] > 0 {
+					return 1
+				}
+				return 0
+			}
+			return rank(a) - rank(b)
+		})
+	}
 	last := len(sources)
 	for i := 0; i < len(sources); i++ {
 		s := sources[i]

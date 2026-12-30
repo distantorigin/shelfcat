@@ -17,6 +17,19 @@ import (
 	"time"
 )
 
+// seconds is how long a book is, or 0 if some of its audio doesn't say.
+func (d *Details) seconds() (total float64) {
+	for _, f := range d.Files {
+		if f.Track > 0 && f.Seconds <= 0 {
+			return 0
+		}
+		if f.Track > 0 {
+			total += f.Seconds
+		}
+	}
+	return total
+}
+
 // Details is everything about one book that its search result leaves out.
 type Details struct {
 	Description string          `json:",omitempty"` // simple, safe HTML

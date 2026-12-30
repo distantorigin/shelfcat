@@ -42,7 +42,7 @@ Everything between you is encrypted. The two computers find each other through a
 Searching doesn't copy anything. A book only leaves your friend's server when you do one of these:
 
 - **Play** streams it. The parts you listen to come from your friend's server, through their Shelfcat and yours, to your browser or app. Your friend has to stay online, and nothing is added to your server.
-- **Add to my library** copies the whole book to your Audiobookshelf server. After that, it's yours, and it plays even when your friend is offline. If your friend disconnects partway, Shelfcat tries again later, from another friend if one has the same book.
+- **Add to my library** copies the whole book to your Audiobookshelf server. After that, it's yours, and it plays even when your friend is offline. If your friend disconnects partway, Shelfcat tries again later, from another friend if one has the same recording. It tells recordings apart by their length, so an abridged one isn't mixed with the whole book.
 - **Download** saves the book's files through your browser, without adding them to your server.
 
 ### How books travel further than your friends

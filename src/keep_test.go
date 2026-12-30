@@ -100,7 +100,7 @@ func TestKeepLiked(t *testing.T) {
 	none("a second time")
 
 	// Playing a downloaded copy counts, and so does the page.
-	p.json("POST", "/api/session/local", obj{"id": "off", "libraryItemId": ids["Offline"], "currentTime": 5, "timeListening": 1900, "duration": 6000, "updatedAt": time.Now().UnixMilli()})
+	p.json("POST", "/api/session/local", obj{"id": "off", "libraryItemId": ids["Offline"], "currentTime": 5, "timeListening": 1900, "duration": 60, "updatedAt": time.Now().UnixMilli()})
 	added(3, "Offline")
 	eventually(t, "it to finish", 10*time.Second, func() bool { return len(me.state().Queue) == 0 })
 	onPage("Emma", "1900") // someone else

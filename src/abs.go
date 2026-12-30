@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -67,6 +68,12 @@ func (b *Book) key() string {
 		k += fmt.Sprintf("|podcast %d", b.Episodes)
 	}
 	return k
+}
+
+// sameLength reports whether two copies of a book can be the same recording.
+// Copies differ a little, and some don't say how long they are.
+func sameLength(a, b float64) bool {
+	return a <= 0 || b <= 0 || math.Abs(a-b) <= max(60, 0.03*max(a, b))
 }
 
 func (b *Book) hasAudio() bool { return b.Podcast || b.Seconds > 0 || b.Ebook == "" }

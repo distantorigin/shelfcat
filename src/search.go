@@ -476,8 +476,24 @@ type Result struct {
 	Mine    bool     // already in our own library
 	Sources []string // "friend/handle", for each place to get it
 	own     string   // our own book's ID, if searching our library found it
-	have    bool     // like Mine, but also for podcasts with other episodes
-	Play    string   // the ID of its page for playing it, if it has audio
+	// Other recordings, such as an abridged one: how long ours is, and the
+	// lengths of those from friends, by source.
+	ownSeconds float64
+	other      map[string]float64
+	have       bool   // like Mine, but also for podcasts with other episodes
+	Play       string // the ID of its page for playing it, if it has audio
+}
+
+// from adds a friend's copy with this length.
+func (r *Result) from(source string, seconds float64) {
+	if r.Podcast || sameLength(seconds, r.Seconds) {
+		r.Sources = append(r.Sources, source)
+		return
+	}
+	if r.other == nil {
+		r.other = map[string]float64{}
+	}
+	r.other[source] = seconds
 }
 
 // SearchResults also says how complete the search was.
@@ -559,10 +575,10 @@ func (n *Node) search(ctx context.Context, query string, others bool) SearchResu
 		for _, b := range books {
 			r := result(b)
 			if i == len(friends) {
-				r.own = b.ID
+				r.own, r.ownSeconds = b.ID, b.Seconds
 				own[r] = own[r] || b.hasAudio()
 			} else {
-				r.Sources = append(r.Sources, friends[i].Name+"/"+b.ID)
+				r.from(friends[i].Name+"/"+b.ID, b.Seconds)
 			}
 		}
 	}
@@ -578,8 +594,8 @@ func (n *Node) search(ctx context.Context, query string, others bool) SearchResu
 			if name, _, _ := strings.Cut(s, "/"); !from[name] {
 				continue // this includes our own library, which has been searched
 			}
-			if r := result(it.Book); !slices.Contains(r.Sources, s) {
-				r.Sources = append(r.Sources, s)
+			if r := result(it.Book); !slices.Contains(r.Sources, s) && r.other[s] == 0 {
+				r.from(s, it.secondsOf(s))
 			}
 		}
 	}

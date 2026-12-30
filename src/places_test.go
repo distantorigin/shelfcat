@@ -128,6 +128,7 @@ func TestPlacesEndUpTheSame(t *testing.T) {
 	n, _ := start(t, newDir(t, testRelay(t)))
 	abs := newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0}, fakeBook{"b2", "Book", "", "", oneFile([]byte("x")), 0})
 	abs.user = "tris"
+	abs.seconds = map[string]float64{"": 600}
 	share(t, n, abs)
 	p := newPhone(t, n, "Tris")
 	id := p.item("book")
@@ -228,7 +229,9 @@ func TestListeningOffline(t *testing.T) {
 	reg := testRelay(t)
 	me, _ := start(t, newDir(t, reg))
 	ann, _ := start(t, newDir(t, reg))
-	share(t, ann, newFakeABS(t, fakeBook{"a", "Emma", "", "", oneFile([]byte("x")), 0}, fakeBook{"b", "Other", "", "", oneFile([]byte("x")), 0}))
+	abs := newFakeABS(t, fakeBook{"a", "Emma", "", "", oneFile([]byte("x")), 0}, fakeBook{"b", "Other", "", "", oneFile([]byte("x")), 0})
+	abs.seconds = map[string]float64{"": 600}
+	share(t, ann, abs)
 	pair(t, ann, me, "ann", "me")
 	p := newPhone(t, me, "Sam")
 	id, other := p.item("emma"), p.item("other")
@@ -327,6 +330,7 @@ func TestAwkwardSyncing(t *testing.T) {
 		}
 	}
 	abs.user = "tris"
+	abs.seconds = map[string]float64{"": 600}
 	share(t, n, abs)
 	p := newPhone(t, n, "Tris")
 	place := "/api/me/progress/" + p.item("book")
@@ -405,6 +409,7 @@ func TestDeletedBookKeepsPlace(t *testing.T) {
 	n, _ := start(t, newDir(t, testRelay(t)))
 	abs := newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0})
 	abs.user = "tris"
+	abs.seconds = map[string]float64{"": 600}
 	share(t, n, abs)
 	p := newPhone(t, n, "Tris")
 	place := "/api/me/progress/" + p.item("book")
@@ -471,6 +476,7 @@ func TestReadingKeepsPlace(t *testing.T) {
 		}
 		abs := newFakeABS(t, books...)
 		abs.user = "tris"
+		abs.seconds = map[string]float64{"": 600}
 		share(t, n, abs)
 		p := newPhone(t, n, "Tris")
 		place := "/api/me/progress/" + p.item("book")
@@ -513,6 +519,7 @@ func TestDiscardAfterLostAnswer(t *testing.T) {
 	n, _ := start(t, newDir(t, testRelay(t)))
 	abs := newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0})
 	abs.user = "tris"
+	abs.seconds = map[string]float64{"": 600}
 	share(t, n, abs)
 	p := newPhone(t, n, "Tris")
 	place := "/api/me/progress/" + p.item("book")

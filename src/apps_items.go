@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"html"
 	"io"
 	"mime"
@@ -207,11 +208,30 @@ func (a *appServer) find(r *http.Request, l *Login) (*item, error) {
 	return nil, errNotFound
 }
 
+// inPlace returns it with only the recording that someone has a place in. In
+// another one, that would be the wrong part of the book.
+func (a *appServer) inPlace(l *Login, it *item) *item {
+	if p, ok := a.n.places.get(l.ID, it.ID, ""); ok && p.Current > 0 && !p.Finished {
+		return it.recording(p.Duration)
+	}
+	return it
+}
+
+// openFor opens the recording that someone has a place in, or else another.
+func (a *appServer) openFor(ctx context.Context, l *Login, it *item) (*openItem, error) {
+	if only := a.inPlace(l, it); only != it {
+		if o, err := a.n.OpenItem(ctx, only); err == nil {
+			return o, nil
+		}
+	}
+	return a.n.OpenItem(ctx, it)
+}
+
 func (a *appServer) getItem(w http.ResponseWriter, r *http.Request, l *Login) {
 	it, err := a.find(r, l)
 	var o *openItem
 	if err == nil {
-		o, err = a.n.OpenItem(r.Context(), it)
+		o, err = a.openFor(r.Context(), l, it)
 	}
 	if err != nil {
 		a.refuse(w, err)
@@ -318,7 +338,7 @@ func (a *appServer) download(w http.ResponseWriter, r *http.Request, l *Login) {
 	it, err := a.find(r, l)
 	var o *openItem
 	if err == nil {
-		o, err = a.n.OpenItem(r.Context(), it)
+		o, err = a.openFor(r.Context(), l, it)
 	}
 	if err == nil && len(o.Files) == 0 {
 		err = errNotFound

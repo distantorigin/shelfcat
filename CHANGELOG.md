@@ -36,6 +36,7 @@ This version mostly fixes problems with saved places, adding books, and connecti
 
 ### Finding and playing books
 
+- Recordings of different lengths, such as an abridged one and the whole book, no longer get mixed up when a friend goes offline. Your place stays with the one you were listening to, and adding a book gets the one you chose. They still show as one book in the list.
 - Having the ebook of a book no longer hides a friend's audiobook of it, even if they only let people search.
 - Episodes with the same title each keep their own place.
 - A book you found by searching can still be played after your friend restarts Shelfcat.
