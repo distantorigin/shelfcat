@@ -200,6 +200,7 @@ Only do this when the user asks. It's public straight away, and running copies t
 - **`onlineTimeout` is long on purpose.** After a restart, the first handshake often goes to an old address, and the tunnel only retries after five seconds. A shorter limit makes reconnecting unreliable.
 - **Don't send Audiobookshelf a book before all of it is here.** It allows five minutes for an upload, and if a file pauses for a minute, it saves the book without that file and still replies OK. `Library.Add` keeps the files in `incoming` first. Send the text fields last, because versions before 2.38 also save what they have if an upload is cut off, unless they don't know where to put it.
 - **Describe uploaded books in a `metadata.opf`,** not a `metadata.json`. Audiobookshelf prefers a `metadata.json` in the folder to what people have corrected since.
+- **Audiobookshelf sets a place to 0 when a finished book is marked as not finished,** and ignores the place sent with it. `placeSteps` sends such changes one at a time.
 - **Audiobookshelf deletes a saved place by the place's own ID,** not the book's.
 - **Apps are often older than the server they talk to.** The sign-in reply has a `token`, which Audiobookshelf 3 dropped, because BookPlayer 6.1 needs it. `apps_bookplayer_test.go` makes the same requests as BookPlayer. When an app doesn't work, read its released version, not its latest code.
 - **The app server copies Audiobookshelf 3.0.1** (`absVersion`). Check changes to its replies against that version's source.

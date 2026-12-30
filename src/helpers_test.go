@@ -209,7 +209,22 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 		p["libraryItemId"], p["id"] = r.PathValue("id"), "place-"+r.PathValue("id")
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		a.places[r.PathValue("id")] = p
+		// This follows Audiobookshelf's MediaProgress.applyProgressUpdate.
+		old := a.places[r.PathValue("id")]
+		if old == nil {
+			p["lastUpdate"], p["isFinished"] = float64(time.Now().UnixMilli()), p["isFinished"] == true
+			a.places[r.PathValue("id")] = p
+			return
+		}
+		place := old["currentTime"]
+		if p["isFinished"] == false && old["isFinished"] == true {
+			delete(p, "currentTime")
+			old["currentTime"] = 0.0
+		}
+		maps.Copy(old, p)
+		if old["isFinished"] == true && p["currentTime"] != nil && p["currentTime"] != place {
+			old["isFinished"] = false
+		}
 	})
 	mux.HandleFunc("DELETE /api/me/progress/{id}", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()

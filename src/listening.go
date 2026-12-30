@@ -541,11 +541,12 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			theirs[p.LibraryItemID] = p
 		}
 	}
-	type push struct {
-		id string
-		p  Progress
+	type pushed struct {
+		id    string
+		p     Progress
+		there absProgress
 	}
-	var pushes []push
+	var pushes []pushed
 	var pulled []obj
 	var drops []string          // IDs of places in Audiobookshelf
 	gone := map[string]string{} // items whose place is gone there, and which copy
@@ -585,7 +586,7 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 				n.places.dirty = true
 				pulled = append(pulled, p.forApps(login.ID))
 			case here != nil && here.Updated > there.LastUpdate+slack && (here.Current > 0 || here.Finished):
-				pushes = append(pushes, push{b.ID, *here})
+				pushes = append(pushes, pushed{b.ID, *here, there})
 			}
 		}
 	})
@@ -621,24 +622,19 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		}
 	}
 	for _, u := range pushes {
-		body := obj{
-			"duration": u.p.Duration, "currentTime": u.p.Current, "progress": u.p.Part, "isFinished": u.p.Finished,
-			"lastUpdate": u.p.Updated, "startedAt": u.p.Started,
-		}
-		if u.p.Ended > 0 {
-			body["finishedAt"] = u.p.Ended
-		}
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		res, err := srv.do(ctx, "PATCH", "/api/me/progress/"+url.PathEscape(u.id), http.Header{"Content-Type": {"application/json"}}, bytes.NewReader(b))
-		if err != nil {
-			return err
-		}
-		res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return errors.New("Audiobookshelf didn't take a place: " + res.Status)
+		for _, body := range placeSteps(&u.p, u.there.LastUpdate, u.there.IsFinished) {
+			b, err := json.Marshal(body)
+			if err != nil {
+				return err
+			}
+			res, err := srv.do(ctx, "PATCH", "/api/me/progress/"+url.PathEscape(u.id), http.Header{"Content-Type": {"application/json"}}, bytes.NewReader(b))
+			if err != nil {
+				return err
+			}
+			res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				return errors.New("Audiobookshelf didn't take a place: " + res.Status)
+			}
 		}
 		n.places.with(login.ID, func(r *Listener) {
 			if p := r.Progress[u.p.Item]; p != nil {
@@ -648,6 +644,30 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		})
 	}
 	return nil
+}
+
+// placeSteps is what to send Audiobookshelf, in order, so that it ends up with p.
+// was and finished describe what it has now; was is 0 if it has nothing.
+func placeSteps(p *Progress, was int64, finished bool) (steps []obj) {
+	place := obj{"duration": p.Duration, "currentTime": p.Current, "progress": p.Part, "lastUpdate": p.Updated, "startedAt": p.Started}
+	end := obj{"isFinished": true, "finishedAt": cmp.Or(p.Ended, p.Updated), "lastUpdate": p.Updated}
+	if was == 0 {
+		place["createdAt"] = p.Started
+		if p.Finished {
+			maps.Copy(place, end)
+		}
+		return []obj{place, {"lastUpdate": p.Updated}} // it ignores the time in the first
+	}
+	if finished && !p.Finished {
+		// This also sets the place to 0. If we're interrupted, the old time
+		// keeps that from looking newer than what we have.
+		steps = append(steps, obj{"isFinished": false, "lastUpdate": was})
+	}
+	if p.Finished {
+		place["lastUpdate"] = was        // as above
+		return append(steps, place, end) // separate, as a new place would undo it
+	}
+	return append(steps, place)
 }
 
 // ---- Logins ----
