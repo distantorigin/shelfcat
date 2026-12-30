@@ -163,6 +163,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 	n.http = tunnelServer(n.serveTunnel)
 	go n.http.Serve(&peerListener{ln, n, n.srv})
 	go n.watchFriends(n.ctx)
+	go n.savePlaces(n.ctx)
 	go n.keepPlaces(n.ctx)
 	if opt.updates != "" {
 		go n.watchUpdates(n.ctx)

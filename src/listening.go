@@ -211,7 +211,10 @@ type progressUpdate struct {
 	StartedAt, FinishedAt     int64
 }
 
-const placesEvery = 10 * time.Second
+const (
+	placesEvery = 10 * time.Second
+	idleSync    = 30 * time.Minute // it asks Audiobookshelf for the whole library
+)
 
 const finishedWithin = 10 // seconds from the end
 
@@ -420,16 +423,11 @@ func (r *Listener) year(year int) obj {
 
 // ---- Keeping in step with our own Audiobookshelf ----
 
-// keepPlaces saves places as they change. If the user our API key belongs to
-// also has a login here with the same name, it also keeps that person's place
-// the same in both. That's how adding a book to the library carries over
-// where they were.
-func (n *Node) keepPlaces(ctx context.Context) {
+// savePlaces saves places as they change.
+func (n *Node) savePlaces(ctx context.Context) {
 	t := time.NewTicker(placesEvery)
 	defer t.Stop()
 	remembered := time.Now() // friends change all the time, so not each time
-	var synced time.Time
-	var lastIdx *index
 	for {
 		select {
 		case <-ctx.Done():
@@ -443,11 +441,23 @@ func (n *Node) keepPlaces(ctx context.Context) {
 			n.saveContacts()
 			remembered = time.Now()
 		}
-		if st := n.state(); st.Server == nil || !st.Apps.On {
-			continue
+	}
+}
+
+// keepPlaces keeps someone's place the same here and in our own Audiobookshelf,
+// if the user our API key belongs to also has a login here with the same name.
+// That's how adding a book to the library carries over where they were.
+func (n *Node) keepPlaces(ctx context.Context) {
+	t := time.NewTicker(placesEvery)
+	defer t.Stop()
+	var synced time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
-		_, idx, err := n.lib.index(ctx)
-		if err != nil {
+		if st := n.state(); st.Server == nil || !st.Apps.On {
 			continue
 		}
 		n.places.mu.Lock()
@@ -455,7 +465,7 @@ func (n *Node) keepPlaces(ctx context.Context) {
 		n.places.moved = false
 		n.places.mu.Unlock()
 		inUse := time.Since(time.UnixMilli(n.apps.used.Load())) < 2*time.Minute
-		if !moved && !inUse && idx == lastIdx && time.Since(synced) < 5*time.Minute {
+		if !moved && !inUse && time.Since(synced) < idleSync {
 			continue
 		}
 		if err := n.syncPlaces(ctx); err != nil {
@@ -465,7 +475,7 @@ func (n *Node) keepPlaces(ctx context.Context) {
 			n.places.mu.Unlock()
 			continue
 		}
-		synced, lastIdx = time.Now(), idx
+		synced = time.Now()
 	}
 }
 
