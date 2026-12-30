@@ -89,7 +89,7 @@ func (n *Node) replyBooks(w http.ResponseWriter, r *http.Request, direct, wide b
 	var idx *index
 	err := errNoLibrary
 	if st := n.state(); !st.ClosedStacks && (direct || st.ShareWide) {
-		_, idx, err = n.lib.index(r.Context())
+		idx, err = n.lib.known(r.Context())
 	}
 	var lists []onwardList
 	complete := true

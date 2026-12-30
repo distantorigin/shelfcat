@@ -194,6 +194,7 @@ type Library struct {
 	ctx     context.Context
 	idx     *index        // nil until first loaded
 	loading chan struct{} // closed when the load in progress ends; nil if none
+	began   time.Time     // when we first asked for the list
 	due     time.Time     // when to load again
 	err     error         // from the last load, if it failed
 	details map[string]cachedDetails
@@ -245,6 +246,7 @@ func (l *Library) Set(s *Server) {
 	l.srv, l.idx, l.err, l.loading, l.details, l.stop = s, nil, nil, nil, nil, nil
 	if s != nil {
 		l.ctx, l.stop = context.WithCancel(context.Background())
+		l.began = time.Now()
 		l.loadLocked()
 	}
 }
@@ -317,6 +319,18 @@ func (l *Library) index(ctx context.Context) (*Server, *index, error) {
 		}
 		l.mu.Lock()
 	}
+}
+
+// known returns the index. Like loadLists, it doesn't wait for a first one that
+// has already taken too long.
+func (l *Library) known(ctx context.Context) (*index, error) {
+	l.mu.Lock()
+	began := l.began
+	l.mu.Unlock()
+	ctx, cancel := context.WithDeadline(ctx, began.Add(listWait))
+	defer cancel()
+	_, idx, err := l.index(ctx)
+	return idx, err
 }
 
 // ---- Searching ----

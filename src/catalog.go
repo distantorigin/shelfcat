@@ -70,6 +70,7 @@ type friendList struct {
 
 const (
 	listLifetime = 10 * time.Minute
+	listWait     = 8 * time.Second // for a list we've never had
 	wideLifetime = 3 * time.Minute // for lists that take several steps to get here
 	maxList      = 50000           // books from one friend
 	maxListBytes = 48 << 20
@@ -144,11 +145,11 @@ type view struct {
 // background. It waits, but not for long, for friends it knows nothing about.
 func (n *Node) View(ctx context.Context) *view {
 	c := &n.catalog
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, listWait)
 	defer cancel()
-	_, own, _ := n.lib.index(ctx)
 	friends := n.friendsOnline()
 	n.loadBooks(ctx, friends)
+	own, _ := n.lib.known(ctx) // it's been loading all along
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

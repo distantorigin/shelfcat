@@ -190,16 +190,16 @@ func (n *Node) serveSearch(w http.ResponseWriter, r *http.Request) {
 	var relayed [][]Book
 	var vias []*Friend
 	var wg sync.WaitGroup
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second) // less than they wait for us
+	defer cancel()
 	if scope == scopeWide && !st.NearOnly {
-		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-		defer cancel()
 		vias = n.friendsOnward(friend)
 		relayed = make([][]Book, len(vias))
 		for i, via := range vias {
 			wg.Go(func() { relayed[i], _ = n.searchFriend(ctx, via.Name, query, scopeRelay) })
 		}
 	}
-	own, err := n.lib.Search(r.Context(), query)
+	own, err := n.lib.Search(ctx, query)
 	wg.Wait()
 	if err != nil && !errors.Is(err, errNoLibrary) && len(vias) == 0 {
 		n.replyJSON(w, nil, err)
@@ -238,7 +238,7 @@ func (n *Node) resolve(ctx context.Context, friend *Friend, handle string) (t ta
 		// We may have restarted since. Handles for our own books don't change.
 		// Nor do those for books in the lists we pass along.
 		st := n.state()
-		_, idx, err := n.lib.index(ctx)
+		idx, err := n.lib.known(ctx)
 		if err == nil {
 			t, ok = n.handles.lookupOwn(friend.Theirs, handle, idx, st.ShareWide)
 		}
@@ -507,6 +507,8 @@ func (n *Node) search(ctx context.Context, query string, others bool) SearchResu
 		})
 	}
 	wg.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 		found[len(friends)], out.Own = n.lib.Search(ctx, query)
 		if errors.Is(out.Own, errNoLibrary) {
 			out.Own = nil

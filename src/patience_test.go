@@ -15,6 +15,22 @@ import (
 // These are about friends and libraries that are slow, that have only just
 // started, or that send far too much.
 
+// stallBooks makes an Audiobookshelf never finish listing its books.
+func stallBooks(t *testing.T, a *fakeABS) {
+	over := make(chan struct{})
+	t.Cleanup(func() { close(over) })
+	a.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if !strings.HasSuffix(r.URL.Path, "/items") {
+			return false
+		}
+		select {
+		case <-r.Context().Done():
+		case <-over:
+		}
+		return true
+	})
+}
+
 // Checking that a tunnel still works mustn't look like a change of settings.
 func TestCheckDoesNotForgetSettings(t *testing.T) {
 	t.Parallel()
@@ -42,6 +58,31 @@ func TestCheckDoesNotForgetSettings(t *testing.T) {
 	}
 	if !knows() {
 		t.Error("hub forgot that ann doesn't share further, and that she has closed stacks")
+	}
+}
+
+func TestSlowLibraryDoesNotHoldUpSearches(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	cat, _ := start(t, newDir(t, reg))
+	share(t, cat, newFakeABS(t, fakeBook{"x", "Cat Book", "", "", oneFile([]byte("x")), 0}))
+	setWide(t, true, cat)
+	pair(t, ann, me, "ann", "me")
+	pair(t, ann, cat, "ann", "cat")
+	for _, n := range []*Node{ann, me} {
+		slow := newFakeABS(t)
+		stallBooks(t, slow)
+		share(t, n, slow)
+	}
+	began := time.Now()
+	res := me.SearchAll(t.Context(), "cat book")
+	if len(res.Results) != 1 || res.Own == nil {
+		t.Errorf("found %d books; our own library: %v", len(res.Results), res.Own)
+	}
+	if took := time.Since(began); took > 15*time.Second {
+		t.Errorf("took %v", took)
 	}
 }
 
