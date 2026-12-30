@@ -119,6 +119,108 @@ func TestDiscardedPlacesStayDiscarded(t *testing.T) {
 	}
 }
 
+// Audiobookshelf has its own rules for changing a place, so what we send has to
+// end up as what we have.
+func TestPlacesEndUpTheSame(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t, newDir(t, testRelay(t)))
+	abs := newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0}, fakeBook{"b2", "Book", "", "", oneFile([]byte("x")), 0})
+	abs.user = "tris"
+	share(t, n, abs)
+	p := newPhone(t, n, "Tris")
+	id := p.item("book")
+	place := "/api/me/progress/" + id
+	was := time.Now().Add(-24 * time.Hour).UnixMilli()
+	patches := 0
+	abs.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "PATCH" {
+			patches++
+		}
+		return false
+	})
+	sync := func() {
+		t.Helper()
+		if err := n.syncPlaces(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(what string, current float64, finished bool) {
+		t.Helper()
+		sync()
+		before := patches
+		sync()
+		if patches != before {
+			t.Errorf("%s: sent again", what)
+		}
+		abs.mu.Lock()
+		defer abs.mu.Unlock()
+		there, here := abs.places["b"], p.json("GET", place, nil)
+		if there["currentTime"] != current || there["isFinished"] != finished || here["currentTime"] != current || here["isFinished"] != finished || there["lastUpdate"] != here["lastUpdate"] {
+			t.Errorf("%s: Audiobookshelf has %v, and we have %v", what, there, here)
+		}
+	}
+	send := func(u obj) {
+		t.Helper()
+		if c := p.status("PATCH", place, u); c != 200 {
+			t.Fatal(c)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	send(obj{"currentTime": 20, "duration": 600, "lastUpdate": was})
+	same("an old place", 20, false)
+	send(obj{"currentTime": 30})
+	send(obj{"isFinished": true})
+	same("moved and marked as finished", 30, true)
+	send(obj{"currentTime": 35})
+	same("listened again", 35, false)
+	send(obj{"isFinished": true})
+	same("finished", 35, true)
+	send(obj{"isFinished": false})
+	same("marked as not finished", 0, false)
+
+	// In American time zones, Audiobookshelf 3.0.1 gives times that are too
+	// early, and a clock may be ahead. The side that changed still wins.
+	there := func(current float64, last int64) {
+		abs.mu.Lock()
+		defer abs.mu.Unlock()
+		abs.places["b"]["currentTime"], abs.places["b"]["lastUpdate"] = current, last
+	}
+	send(obj{"currentTime": 40})
+	sync()
+	there(45, was)
+	before := patches
+	sync()
+	if v := p.json("GET", place, nil); v["currentTime"] != 45.0 || patches != before {
+		t.Errorf("listened there, with a time that's too early: %v, sent %d", v, patches-before)
+	}
+	there(50, time.Now().Add(time.Hour).UnixMilli())
+	sync()
+	send(obj{"currentTime": 55})
+	sync()
+	abs.mu.Lock()
+	if v := abs.places["b"]["currentTime"]; v != 55.0 {
+		t.Errorf("listened here, while the clock there was ahead: %v", v)
+	}
+	abs.mu.Unlock()
+
+	// Someone who was listening there and presses play here carries on.
+	there(60, time.Now().UnixMilli())
+	n.caughtUp.Store(0)
+	if v := p.json("POST", "/api/items/"+id+"/play", obj{}); v["currentTime"] != 60.0 {
+		t.Errorf("playing starts at %v", v["currentTime"])
+	}
+
+	// The other copy was listened to there.
+	n.places.change(p.id, func(r *Listener) { r.Progress[id].Hidden = true })
+	abs.mu.Lock()
+	abs.places["b2"] = obj{"libraryItemId": "b2", "currentTime": 50.0, "duration": 600.0, "lastUpdate": time.Now().UnixMilli() + 5000}
+	abs.mu.Unlock()
+	sync()
+	if v := p.json("GET", place, nil); v["currentTime"] != 50.0 || v["hideFromContinueListening"] != false {
+		t.Errorf("after listening to another copy: %v", v)
+	}
+}
+
 // Deleting a book from Audiobookshelf isn't discarding the place.
 func TestDeletedBookKeepsPlace(t *testing.T) {
 	t.Parallel()

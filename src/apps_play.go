@@ -49,6 +49,7 @@ func (a *appServer) play(w http.ResponseWriter, r *http.Request, l *Login) {
 		s.tracks = append(s.tracks, t["ino"].(string))
 	}
 	s.duration = total
+	a.n.catchUp(r.Context())
 	if p, ok := a.n.places.get(l.ID, it.ID, epID); ok && !p.Finished {
 		s.current = p.Current
 		if total > 0 && p.Current > total {

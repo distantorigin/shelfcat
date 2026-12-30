@@ -493,6 +493,7 @@ func (n *Node) keepPlaces(ctx context.Context) {
 			continue
 		}
 		synced = time.Now()
+		n.caughtUp.Store(synced.UnixMilli())
 	}
 }
 
@@ -513,6 +514,8 @@ func (r *Listener) discard(key string, now time.Time) {
 func (n *Node) syncPlaces(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	n.syncing.Lock()
+	defer n.syncing.Unlock()
 	srv, idx, err := n.lib.index(ctx)
 	if err != nil {
 		return err
@@ -706,6 +709,27 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		}
 	})
 	return nil
+}
+
+// catchUp syncs places before someone starts to play, if that hasn't been done
+// for a while. They may have been listening with Audiobookshelf itself.
+func (n *Node) catchUp(ctx context.Context) {
+	now, last := time.Now(), n.caughtUp.Load()
+	if n.state().Server == nil || now.Sub(time.UnixMilli(last)) < time.Minute || !n.caughtUp.CompareAndSwap(last, now.UnixMilli()) {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := n.syncPlaces(n.ctx); err != nil {
+			n.logf("syncing places: %v", err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second): // play anyway
+	}
 }
 
 // placeSteps is what to send Audiobookshelf, in order, so that it ends up with p.

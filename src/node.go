@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tailscale/tailcat"
@@ -67,6 +68,8 @@ type Node struct {
 	directs  directs
 	guests   guests
 	places   *listeners
+	syncing  sync.Mutex   // held while syncing places
+	caughtUp atomic.Int64 // when that was last tried, in Unix milliseconds
 	apps     *appServer
 	appsAddr string // where they connect, when turned on
 	appsErr  error  // why that failed at startup, if it did
