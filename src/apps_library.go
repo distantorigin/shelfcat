@@ -453,6 +453,7 @@ func (a *appServer) filterData(v *view, k section) obj {
 // group is a series or an author.
 type group struct {
 	id, name string
+	sort     string // normal name
 	items    []*item
 }
 
@@ -491,12 +492,12 @@ func groupBy(items []*item, id func(string) string, names func(*item) []string) 
 			if !ok {
 				i = len(out)
 				at[k] = i
-				out = append(out, group{id: k, name: name})
+				out = append(out, group{id: k, name: name, sort: normal(name)})
 			}
 			out[i].items = append(out[i].items, it)
 		}
 	}
-	slices.SortFunc(out, func(a, b group) int { return strings.Compare(normal(a.name), normal(b.name)) })
+	slices.SortFunc(out, func(a, b group) int { return strings.Compare(a.sort, b.sort) })
 	return out
 }
 
