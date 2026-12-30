@@ -20,8 +20,8 @@ You need to be an admin of the Audiobookshelf server, because only admins can ma
 
 ### Give Shelfcat the key
 
-1. In Shelfcat, go to **Settings**.
-2. Under **Your Audiobookshelf**, enter your server's [address](#find-the-address-to-enter).
+1. In Shelfcat, go to **Settings** and select the **Audiobookshelf** tab.
+2. Enter your server's [address](#find-the-address-to-enter).
 3. Paste the key.
 4. Select **Connect**.
 
@@ -81,9 +81,9 @@ To disconnect from a friend later, select **Remove** next to their name. That cu
 
 You can follow added books under **Transfers**, which updates by itself. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
 
-To add books without having to ask, go to **Settings**. Under **Automatically add to library after a user listens for**, choose a time, then select **Save**. The time is counted for each person and book, and adds up over several days. It works on the page and in apps. Shelfcat only does this once for each person, so a book you delete later doesn't come back. Podcasts aren't included, because adding one copies every episode.
+To add books without having to ask, go to **Settings** and select the **Audiobookshelf** tab. Under **Automatically add to library after a user listens for**, choose a time. The time is counted for each person and book, and adds up over several days. It works on the page and in apps. Shelfcat only does this once for each person, so a book you delete later doesn't come back. Podcasts aren't included, because adding one copies every episode.
 
-If you have several book or podcast libraries, go to **Settings** and use **Add books to** and **Add podcasts to** to choose where added ones go.
+If you have several book or podcast libraries, use **Add books to** and **Add podcasts to** on the same tab to choose where added ones go.
 
 Shelfcat can only search friends who also run Shelfcat. An account on someone's Audiobookshelf server isn't enough.
 
@@ -95,12 +95,12 @@ Friends can find and download everything that the API key's user can see. To sha
 2. Give that user permission to download.
 3. If you want to add friends' books to your library, give the user permission to upload too.
 4. [Make an API key](#make-an-api-key) for that user.
-5. In Shelfcat, go to **Settings** and paste the new key under **Your Audiobookshelf**.
+5. In Shelfcat, go to **Settings**, paste the new key on the **Audiobookshelf** tab, and select **Connect**.
 6. Select **Connect**, or **Save** if you were already connected. Until you do, Shelfcat keeps using the old key.
 
 ## Share with friends of friends
 
-Books can travel from friend to friend. In **Settings**, you can choose whether to see books from people beyond your own friends, and whether to share yours with them. Select **Save** after changing either one.
+Books can travel from friend to friend. In **Settings**, on the **Privacy** tab, you can choose whether to see books from people beyond your own friends, and whether to share yours with them.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Each friend in between passes books along, so the people at each end don't learn
 
 Books from far away can come straight from whoever has them, instead of through every friend in between. This is off by default, because you and the other person would see each other's IP addresses. It only happens if you've both turned it on.
 
-1. In **Settings**, select **Connect directly to people beyond my friends**.
+1. In **Settings**, on the **Privacy** tab, select **Connect directly to people beyond my friends**.
 2. Make sure that **Hide my IP address from friends** isn't selected.
 3. Select **Save**.
 

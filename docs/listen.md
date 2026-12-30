@@ -70,7 +70,7 @@ The address in the previous steps works on your home network. To listen from any
 
 You need a Tailscale account, which you can create in step 2. The computer running Shelfcat doesn't need the Tailscale app.
 
-1. In Shelfcat, go to **Settings** and select **Connect to Tailscale**.
+1. In Shelfcat, go to **Settings**, and on the **Tailscale** tab, select **Connect to Tailscale**.
 2. Open the link that appears, and sign in to Tailscale.
 3. Go back to Shelfcat and reload the page.
 4. On your phone, install Tailscale and sign in with the same account. Leave it on while you listen.

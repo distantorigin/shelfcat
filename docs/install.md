@@ -130,7 +130,7 @@ Friends and apps can only connect while Shelfcat is running and its computer is 
 
 | Installed on | Start it automatically | Stop it |
 | --- | --- | --- |
-| Desktop computer | In **Settings**, select **Start it when I log in to this computer**. The Windows installer also offers this | In **Settings**, select **Stop Shelfcat now** |
+| Desktop computer | In **Settings**, on the **General** tab, select **Start Shelfcat when I log in to this computer**. The Windows installer also offers this | On the same tab, select **Stop Shelfcat now** |
 | Docker | Already set up | `docker compose stop` |
 | Linux server | Already set up | `systemctl --user stop shelfcat` |
 
@@ -150,7 +150,7 @@ Updating keeps your friends and settings.
 | Installed on | How to update |
 | --- | --- |
 | Windows | Run the new installer |
-| Mac | In **Settings**, select **Stop Shelfcat now**. Then replace the app in Applications |
+| Mac | In **Settings**, on the **General** tab, select **Stop Shelfcat now**. Then replace the app in Applications |
 | Linux desktop | Run the new `./install.sh`, then open Shelfcat again |
 | Docker | Run `git pull`, or replace the files with the new ones. Then run `docker compose up -d --build` |
 | Linux server | Run the new `./install.sh`, then `systemctl --user restart shelfcat` |
@@ -162,7 +162,7 @@ Removing Shelfcat leaves your friends and settings in place, in case you install
 | Installed on | How to remove it |
 | --- | --- |
 | Windows | In Windows, go to **Settings > Apps** and uninstall Shelfcat |
-| Mac | In Shelfcat's **Settings**, turn off starting at login if it's on, and select **Stop Shelfcat now**. Then drag the app to the Trash |
+| Mac | In Shelfcat's **Settings**, on the **General** tab, turn off starting at login if it's on, and select **Stop Shelfcat now**. Then drag the app to the Trash |
 | Linux desktop | Run `./install.sh --remove` |
 | Docker | Run `docker compose down`. To delete your friends and settings as well, add `-v` |
 | Linux server | Run `systemctl --user disable --now shelfcat`, then `./install.sh --remove`. Then delete `~/.config/systemd/user/shelfcat.service` |

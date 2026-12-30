@@ -92,6 +92,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.mux.HandleFunc("GET /play/{id}", s.playPage)
 	s.mux.HandleFunc("GET /play.js", script("play.js"))
 	s.mux.HandleFunc("GET /transfers.js", script("transfers.js"))
+	s.mux.HandleFunc("GET /settings.js", script("settings.js"))
 	s.mux.HandleFunc("GET /play/{id}/cover", s.n.apps.cover)
 	s.mux.HandleFunc("GET /play/{id}/{file}", s.playFile)
 	s.form("/invite", s.invite)
@@ -356,6 +357,42 @@ func tidyName(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), "-")
 }
 
+// settingsTab is the part of the settings that a request was about, or "" for
+// the first.
+func settingsTab(r *http.Request) string {
+	switch r.URL.Path {
+	case "/privacy", "/tailscale":
+		return r.URL.Path[1:]
+	case "/account", "/startup":
+		return "general"
+	case "/keep":
+		return "server"
+	case "/settings":
+		if r.Method == "POST" {
+			return "server"
+		}
+	}
+	return r.URL.Query().Get("tab")
+}
+
+// applied answers a change that settings.js may have made by itself. It only
+// wants to know how that went.
+func (s *web) applied(w http.ResponseWriter, r *http.Request, notice string, err error) {
+	problem := ""
+	if err != nil {
+		notice, problem = "", err.Error()
+	}
+	if r.Header.Get("Accept") != "text/plain" {
+		s.settingsPage(w, r, notice, problem)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if err != nil {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	io.WriteString(w, notice+problem)
+}
+
 func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, problem string) {
 	type choice struct {
 		Label, Field string
@@ -374,7 +411,8 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 		Tail               tailnetStatus
 		AppsPort           int
 		Choices            []choice
-	}{URL: r.PostFormValue("url"), Service: s.service, Startup: startsAtLogin(), Tail: s.tail.status(r.Context()), AppsPort: appsPort}
+		Tab, Nonce         string
+	}{Tab: settingsTab(r), Nonce: allowScript(w), URL: r.PostFormValue("url"), Service: s.service, Startup: startsAtLogin(), Tail: s.tail.status(r.Context()), AppsPort: appsPort}
 	st := s.n.state()
 	d.HasServer, d.HideIP = st.Server != nil, st.HideIP
 	d.SeeWide, d.ShareWide, d.Direct = !st.NearOnly, st.ShareWide, st.Direct
@@ -419,14 +457,13 @@ func (s *web) saveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	srv := &Server{
-		URL:       strings.TrimRight(strings.TrimSpace(r.PostFormValue("url")), "/"),
-		Key:       strings.TrimSpace(r.PostFormValue("key")),
-		BookTo:    r.PostFormValue("bookto"),
-		PodcastTo: r.PostFormValue("podcastto"),
+		URL: strings.TrimRight(strings.TrimSpace(r.PostFormValue("url")), "/"),
+		Key: strings.TrimSpace(r.PostFormValue("key")),
 	}
-	// Never send a saved key to a different address.
-	if old := s.n.state().Server; srv.Key == "" && old != nil && old.URL == srv.URL {
-		srv.Key = old.Key
+	if old := s.n.state().Server; old != nil && old.URL == srv.URL {
+		srv.BookTo, srv.PodcastTo = old.BookTo, old.PodcastTo
+		// Never send a saved key to a different address.
+		srv.Key = cmp.Or(srv.Key, old.Key)
 	}
 	if err := s.n.SetServer(r.Context(), srv); err != nil {
 		s.settingsPage(w, r, "", err.Error())
@@ -444,14 +481,14 @@ func (s *web) saveSettings(w http.ResponseWriter, r *http.Request) {
 func (s *web) saveStartup(w http.ResponseWriter, r *http.Request) {
 	on := r.PostFormValue("on") != ""
 	if err := setStartAtLogin(on, s.n.dir); err != nil {
-		s.settingsPage(w, r, "", "Couldn't change that: "+err.Error())
+		s.applied(w, r, "", fmt.Errorf("Couldn't change that: %w", err))
 		return
 	}
 	notice := "Shelfcat won't start by itself any more."
 	if on {
 		notice = "Shelfcat will start in the background when you log in to this computer."
 	}
-	s.settingsPage(w, r, notice, "")
+	s.applied(w, r, notice, nil)
 }
 
 // ---- Apps ----
@@ -578,29 +615,39 @@ func (s *web) savePrivacy(w http.ResponseWriter, r *http.Request) {
 	reach := Reach{SeeWide: on("seewide"), ShareWide: on("sharewide"), Direct: on("direct"), HideIP: on("hideip")}
 	changed := reach.HideIP != s.n.state().HideIP
 	if err := s.n.SetReach(reach); err != nil {
-		s.settingsPage(w, r, "", err.Error())
+		s.applied(w, r, "", err)
 		return
 	}
 	notice := "Saved."
 	if changed {
 		notice = "Saved. The change to your IP address setting takes effect when you restart Shelfcat."
 	}
-	s.settingsPage(w, r, notice, "")
+	s.applied(w, r, notice, nil)
 }
 
 func (s *web) saveKeep(w http.ResponseWriter, r *http.Request) {
 	minutes, err := strconv.Atoi(r.PostFormValue("after"))
 	if err != nil || !slices.ContainsFunc(keepChoices, func(c keepChoice) bool { return c.Minutes == minutes }) {
-		err = errors.New("choose one of the times in the list")
+		s.applied(w, r, "", errors.New("choose one of the times in the list"))
+		return
+	}
+	if old := s.n.state().Server; old != nil {
+		srv := *old
+		// Someone with only one library isn't asked.
+		if r.PostForm.Has("bookto") {
+			srv.BookTo = r.PostFormValue("bookto")
+		}
+		if r.PostForm.Has("podcastto") {
+			srv.PodcastTo = r.PostFormValue("podcastto")
+		}
+		if srv != *old {
+			err = s.n.SetServer(r.Context(), &srv)
+		}
 	}
 	if err == nil {
 		err = s.n.update(func(st *State) error { st.KeepAfter = minutes; return nil })
 	}
-	if err != nil {
-		s.settingsPage(w, r, "", err.Error())
-		return
-	}
-	s.settingsPage(w, r, "Saved.", "")
+	s.applied(w, r, "Saved.", err)
 }
 
 // findABS looks for an Audiobookshelf on this computer. From inside Docker,

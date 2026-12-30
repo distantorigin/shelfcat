@@ -2,7 +2,7 @@
 
 Instructions for coding agents, and anyone else changing this code. [README.md](README.md) and the guides it links to explain what Shelfcat does and how people use it; read those first.
 
-Shelfcat is one Go program, all in `package main`, with no web framework or database, and two small scripts, `play.js` and `transfers.js` in `src/pages/`.
+Shelfcat is one Go program, all in `package main`, with no web framework or database, and three small scripts, `play.js`, `transfers.js` and `settings.js` in `src/pages/`.
 
 ## Commands
 
@@ -59,7 +59,7 @@ In `src/`:
 | `apps_login.go`, `apps_library.go`, `apps_items.go`, `apps_play.go`, `apps_me.go`, `apps_socket.go` | What that server answers: logging in; libraries; books and files; playing; places and statistics; live updates |
 | `listening.go` | Saved places, bookmarks and statistics, and syncing places with our own Audiobookshelf |
 | `signin.go` | The page's username and password: choosing them, signing in, cookies |
-| `web.go`, `pages/transfers.js` | The page, and the API the command line uses. The script keeps the transfers page up to date without moving focus. The tests don't run it, so try changes to it in a browser |
+| `web.go`, `pages/transfers.js`, `pages/settings.js` | The page, and the API the command line uses. One script keeps the transfers page up to date without moving focus. The other turns the settings into tabs, and saves forms marked `data-auto` when something in them changes (`applied` answers it). The tests don't run the scripts, so try changes to them in a browser |
 | `play.go`, `pages/play.js` | Playing books on the page. The script saves the place in the browser and goes on to the next file. It shares `apps_items.go`'s way of sending files. The tests don't run the script, so try changes to it in a browser |
 | `version.txt`, `version.go` | The version number. To change it, edit only `version.txt`: the program, the downloads, the Windows installer and the Mac app all get it from there |
 | `state.go` | Saved state, invite codes, checking names and addresses |
@@ -115,7 +115,7 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 
 - The Audiobookshelf key must never follow a redirect, or be sent to an address other than the one it was saved with.
 - Everything on the page goes through `web.admit`, which requires signing in. Don't serve anything around it, and don't show `pageToken` to someone who isn't signed in.
-- The page must keep requiring a token on every POST except signing in, and keep its Content-Security-Policy. The policy blocks scripts, so pages have to work without JavaScript. The play and transfers pages are the exceptions: each may run its own script, which a new nonce allows each time (`allowScript`), and the play page may load audio and images from Shelfcat. Don't use `'unsafe-inline'` or `'self'` for scripts. Both pages must still work without their scripts.
+- The page must keep requiring a token on every POST except signing in, and keep its Content-Security-Policy. The policy blocks scripts, so pages have to work without JavaScript. The play, transfers and settings pages are the exceptions: each may run its own script, which a new nonce allows each time (`allowScript`), and the play page may load audio and images from Shelfcat. Don't use `'unsafe-inline'` or `'self'` for scripts. They must all still work without their scripts.
 - On the apps server, wrap new routes in `user(...)` so that they need a login. The routes registered with `open(...)` are deliberate exceptions.
 - Never print or log `state.json`, `control.json`, invite codes, keys or passwords.
 

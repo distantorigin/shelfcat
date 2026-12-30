@@ -103,6 +103,61 @@ func TestFirstTimeSetup(t *testing.T) {
 	}
 }
 
+// The script saves some settings by itself, and only wants to know how it
+// went. Without it, there are buttons.
+func TestSettingsByThemselves(t *testing.T) {
+	t.Parallel()
+	n, s := start(t, newDir(t, testRelay(t)))
+	share(t, n, newFakeABS(t))
+	change := func(path string, v url.Values) (int, string) {
+		t.Helper()
+		v.Set("token", *s.pageToken.Load())
+		req, _ := http.NewRequest("POST", s.url()+path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "text/plain")
+		res, err := s.signedInDo(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if kind := res.Header.Get("Content-Type"); !strings.HasPrefix(kind, "text/plain") {
+			t.Errorf("%s: answered with %s", path, kind)
+		}
+		return res.StatusCode, string(b)
+	}
+	if c, b := change("keep", url.Values{"after": {"120"}}); c != 200 || b != "Saved." || n.state().KeepAfter != 120 {
+		t.Errorf("saving: %d %q", c, b)
+	}
+	if c, b := change("keep", url.Values{"after": {"7"}}); c != 422 || b != "choose one of the times in the list" || n.state().KeepAfter != 120 {
+		t.Errorf("a time that isn't in the list: %d %q", c, b)
+	}
+	if c, b := change("privacy", url.Values{"seewide": {"1"}, "hideip": {"1"}}); c != 200 || !strings.Contains(b, "when you restart Shelfcat") || !n.state().HideIP {
+		t.Errorf("hiding the address: %d %q", c, b)
+	}
+
+	page := s.get(t, "/settings?tab=privacy")
+	want(t, "the page", page, `data-tab="privacy"`, `src="/settings.js"`)
+	auto := regexp.MustCompile(`(?s)<form [^>]*data-auto>.*?</form>`).FindAllString(page, -1)
+	if len(auto) < 2 {
+		t.Fatalf("%d forms save by themselves", len(auto))
+	}
+	for _, f := range auto {
+		if !strings.Contains(f, `<noscript><div class="row"><button>Save</button></div></noscript>`) || strings.Count(f, "<button") != 1 {
+			t.Errorf("without the script, this can't be saved, or with it, there's a button: %s", f)
+		}
+	}
+	for _, m := range regexp.MustCompile(`<a href="#(\w+)">`).FindAllStringSubmatch(page, -1) {
+		want(t, "a tab", page, `<section id="`+m[1]+`">`)
+	}
+	if a, b := strings.Count(page, "<section "), strings.Count(page, "</section>"); a != 4 || b != 4 {
+		t.Errorf("%d sections begin and %d end", a, b)
+	}
+	_, b := s.post(t, "/account", url.Values{"current": {"wrong"}})
+	want(t, "after a mistake", string(b), `data-tab="general"`, `role="alert"`)
+	want(t, "script", s.get(t, "/settings.js"), "tablist")
+}
+
 func TestSettingsPage(t *testing.T) {
 	t.Parallel()
 	n, s := start(t, newDir(t, testRelay(t)))
@@ -113,7 +168,9 @@ func TestSettingsPage(t *testing.T) {
 
 	// An empty key means the saved one, but only for the same address:
 	// otherwise a mistyped address would be sent the key.
-	_, b := s.post(t, "/settings", url.Values{"url": {abs.URL}, "key": {""}, "bookto": {"lib2"}})
+	_, b := s.post(t, "/keep", url.Values{"after": {"60"}, "bookto": {"lib2"}})
+	want(t, "choosing a library", string(b), "Saved.", `value="lib2" selected`, `value="60" selected`)
+	_, b = s.post(t, "/settings", url.Values{"url": {abs.URL}, "key": {""}})
 	want(t, "keeping the key", string(b), "Connected.", `value="lib2" selected`)
 	if got := n.state().Server; got.Key != fakeKey || got.BookTo != "lib2" {
 		t.Errorf("saved %+v", got)

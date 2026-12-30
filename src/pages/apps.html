@@ -7,7 +7,7 @@
 {{if .Addresses}}<p>In the app, add this server's address. If there are several, use the first one that works:</p>
 <ul>{{range .Addresses}}<li><strong>{{.URL}}</strong> ({{.Where}})</li>{{end}}</ul>{{else}}<p>In the app, add this server's address with port 13391, such as <strong>http://192.168.1.20:13391</strong>.</p>{{end}}
 {{if .Tail}}<p>Anywhere, on devices with your Tailscale: <strong>{{.Tail}}</strong></p>
-{{else if not .Public}}<p>This works for devices on the same network as this computer. To use it anywhere else, <a href="/settings#tailscale">connect Shelfcat to Tailscale</a>.</p>
+{{else if not .Public}}<p>This works for devices on the same network as this computer. To use it anywhere else, <a href="/settings?tab=tailscale">connect Shelfcat to Tailscale</a>.</p>
 {{end}}<p>Your friends can't tell who is using it, but anyone with a login can reach all the books you can, so think of them before giving one out.</p>
 <h2>Logins</h2>
 <p>Each person's place in their books is saved separately, on this computer. Use the same name as your Audiobookshelf user, and your place in books you own stays the same in both.</p>

@@ -29,5 +29,5 @@
 {{else}}
 {{if .Friends}}<p>{{.Online}} of {{.Friends}} {{if eq .Friends 1}}friend{{else}}friends{{end}} online.</p>
 {{else}}<p>You haven't added any friends yet. <a href="/friends">Invite someone, or enter a code you were sent.</a></p>{{end}}
-{{if not .HasServer}}<p><a href="/settings">Connect your Audiobookshelf</a> to share your books and add new ones to it.</p>{{end}}
+{{if not .HasServer}}<p><a href="/settings?tab=server">Connect your Audiobookshelf</a> to share your books and add new ones to it.</p>{{end}}
 {{end}}{{end}}{{template "bottom"}}{{end}}

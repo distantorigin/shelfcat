@@ -31,16 +31,16 @@ func TestStartAtLogin(t *testing.T) {
 	if v, _, _ := k.GetStringValue(runName); !strings.HasSuffix(v, `" "--dir=C:\some folder\x" up`) {
 		t.Errorf("command: %s", v)
 	}
-	// The buttons on the page.
+	// The box on the page.
 	_, s := start(t, newDir(t, testRelay(t)))
-	want(t, "while on", s.get(t, "/settings"), "Stop starting it at login")
+	want(t, "while on", s.get(t, "/settings"), `name="on" value="1" checked`)
 	if _, b := s.post(t, "/startup", url.Values{}); !strings.Contains(string(b), "won't start by itself") && !strings.Contains(string(b), "won&#39;t start by itself") || startsAtLogin() {
 		t.Errorf("turning it off from the page: %s", b)
 	}
 	_, b := s.post(t, "/startup", url.Values{"on": {"1"}})
 	want(t, "turning it on from the page", string(b), "will start in the background")
 	if !startsAtLogin() {
-		t.Error("the button did nothing")
+		t.Error("the box did nothing")
 	}
 	for range 2 {
 		if err := setStartAtLogin(false, ""); err != nil || startsAtLogin() {

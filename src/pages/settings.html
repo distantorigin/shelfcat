@@ -1,22 +1,10 @@
 {{define "settings"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
 <h1>Settings</h1>
-<h2>Your Audiobookshelf</h2>
-<p>{{if .HasServer}}Connected.{{else}}Not connected. You can still search and download from friends.{{end}}</p>
-<p>In Audiobookshelf, go to Settings, then API Keys, and make a key. Friends can find and download everything the key's user can see, so pick a user with access to only what you want to share. To add friends' books to your library, that user needs upload permission.</p>
-<form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}">
-<label for="url">Address</label><input id="url" name="url" type="url" required value="{{.URL}}" placeholder="http://localhost:13378">
-<label for="key">API key</label>
-<input id="key" name="key" type="password" autocomplete="off"{{if .HasServer}} aria-describedby="keep"{{else}} required{{end}}>
-{{if .HasServer}}<p id="keep">Leave the key empty to keep the one you have.</p>{{end}}
-{{range .Choices}}{{$c := .}}<label for="{{.Field}}">{{.Label}}</label>
-<select id="{{.Field}}" name="{{.Field}}">{{range .Options}}<option value="{{.ID}}"{{if eq .ID $c.Chosen}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-{{end}}<div class="row"><button>{{if .HasServer}}Save{{else}}Connect{{end}}</button></div></form>
-{{if .HasServer}}<form method="post" action="/keep"><input type="hidden" name="token" value="{{$token}}">
-<label for="after">Automatically add to library after a user listens for</label>
-<select id="after" name="after" aria-describedby="keephelp">{{range .KeepChoices}}<option value="{{.Minutes}}"{{if eq .Minutes $.Data.KeepAfter}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-<p id="keephelp">Copies a friend's book to your Audiobookshelf once someone has listened to it for that long in all. This doesn't include podcasts.</p>
-<div class="row"><button>Save</button></div></form>
-<form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="off" value="1"><button>Disconnect and stop sharing</button></form>{{end}}
+<nav id="tabs" aria-label="Settings" data-tab="{{.Tab}}"><ul>
+<li><a href="#general">General</a></li><li><a href="#server">Audiobookshelf</a></li><li><a href="#privacy">Privacy</a></li><li><a href="#tailscale">Tailscale</a></li>
+</ul></nav>
+
+<section id="general">
 <h2>Signing in</h2>
 <form method="post" action="/account"><input type="hidden" name="token" value="{{$token}}">
 <label for="current">Current password</label><input id="current" name="current" type="password" required autocomplete="current-password">
@@ -25,20 +13,38 @@
 <form method="post" action="/signout"><input type="hidden" name="token" value="{{$token}}"><button>Sign out</button></form>
 {{if not .Service}}<h2>Running</h2>
 <p>Friends can only reach your books, and apps can only connect, while Shelfcat is running.</p>
-<form method="post" action="/startup"><input type="hidden" name="token" value="{{$token}}">
-{{if .Startup}}<p>Shelfcat starts when you log in to this computer.</p><button>Stop starting it at login</button>{{else}}<button name="on" value="1">Start it when I log in to this computer</button>{{end}}</form>
-<form method="post" action="/stop"><input type="hidden" name="token" value="{{$token}}"><div class="row"><button>Stop Shelfcat now</button></div></form>{{end}}
-<h2 id="tailscale">Use it anywhere with Tailscale</h2>
-{{if not .Tail.On}}<p>Shelfcat can join your Tailscale network as a machine of its own. Then any device with your Tailscale can open this page and use Audiobookshelf apps with it, wherever you are. Nothing is opened to the internet.</p>
-<form method="post" action="/tailscale"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="connect">Connect to Tailscale</button></form>
-{{else}}{{if .Tail.Host}}<p>Connected. On your devices with Tailscale:</p>
-<ul><li>This page: <strong>http://{{.Tail.Host}}</strong></li><li>Audiobookshelf apps, once turned on under Apps: <strong>http://{{.Tail.Host}}:{{.AppsPort}}</strong></li></ul>
-{{else if .Tail.SignIn}}<p><a href="{{.Tail.SignIn}}" target="_blank" rel="noreferrer">Sign in to Tailscale to finish connecting</a>. It opens in a new tab. Then come back here and <a href="/settings">reload this page</a>.</p>
-{{else if .Tail.Problem}}<p>{{.Tail.Problem}} <a href="/settings">Check again</a></p>
-{{else}}<p>Still connecting. <a href="/settings">Check again</a></p>{{end}}
-<form method="post" action="/tailscale"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="disconnect">Disconnect from Tailscale</button></form>{{end}}
-<h2>Reach and privacy</h2>
-<form method="post" action="/privacy"><input type="hidden" name="token" value="{{$token}}">
+<form method="post" action="/startup" data-auto><input type="hidden" name="token" value="{{$token}}">
+<div class="check"><input type="checkbox" id="on" name="on" value="1"{{if .Startup}} checked{{end}}><label for="on">Start Shelfcat when I log in to this computer</label></div>
+<noscript><div class="row"><button>Save</button></div></noscript></form>
+<form method="post" action="/stop"><input type="hidden" name="token" value="{{$token}}"><div class="row"><button>Stop Shelfcat now</button></div></form>
+{{end}}<h2>About</h2>
+<p>Shelfcat {{version}}</p>
+</section>
+
+<section id="server">
+<h2>Your Audiobookshelf</h2>
+<p>{{if .HasServer}}Connected.{{else}}Not connected. You can still search and download from friends.{{end}}</p>
+<p>In Audiobookshelf, go to Settings, then API Keys, and make a key. Friends can find and download everything the key's user can see, so pick a user with access to only what you want to share. To add friends' books to your library, that user needs upload permission.</p>
+<form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}">
+<label for="url">Address</label><input id="url" name="url" type="url" required value="{{.URL}}" placeholder="http://localhost:13378">
+<label for="key">API key</label>
+<input id="key" name="key" type="password" autocomplete="off"{{if .HasServer}} aria-describedby="keep"{{else}} required{{end}}>
+{{if .HasServer}}<p id="keep">Leave the key empty to keep the one you have.</p>{{end}}
+<div class="row"><button>Connect</button></div></form>
+{{if .HasServer}}<form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="off" value="1"><button>Disconnect and stop sharing</button></form>
+<h2>Adding books</h2>
+<form method="post" action="/keep" data-auto><input type="hidden" name="token" value="{{$token}}">
+{{range .Choices}}{{$c := .}}<label for="{{.Field}}">{{.Label}}</label>
+<select id="{{.Field}}" name="{{.Field}}">{{range .Options}}<option value="{{.ID}}"{{if eq .ID $c.Chosen}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+{{end}}<label for="after">Automatically add to library after a user listens for</label>
+<select id="after" name="after" aria-describedby="keephelp">{{range .KeepChoices}}<option value="{{.Minutes}}"{{if eq .Minutes $.Data.KeepAfter}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+<p id="keephelp">Copies a friend's book to your Audiobookshelf once someone has listened to it for that long in all. This doesn't include podcasts.</p>
+<noscript><div class="row"><button>Save</button></div></noscript></form>
+{{end}}</section>
+
+<section id="privacy">
+<h2>Privacy</h2>
+<form method="post" action="/privacy" data-auto><input type="hidden" name="token" value="{{$token}}">
 <div class="check"><input type="checkbox" id="seewide" name="seewide" value="1" aria-describedby="seehelp"{{if .SeeWide}} checked{{end}}><label for="seewide">See books from friends of friends, and beyond</label></div>
 <p id="seehelp">Shows you books from your friends' friends, their friends and so on, if they've chosen to share that way. Each friend in between passes books along, so you don't learn whose they are. You do the same for others, which uses some of your connection. It doesn't share your own books.</p>
 <div class="check"><input type="checkbox" id="sharewide" name="sharewide" value="1" aria-describedby="sharehelp"{{if .ShareWide}} checked{{end}}><label for="sharewide">Share my books with friends of friends, and beyond</label></div>
@@ -47,7 +53,20 @@
 <p id="directhelp">Books from far away can come faster, because they skip the friends in between. It only happens with people who turned this on too. You'd see each other's IP addresses. If you share with them, anyone who can find your books could get yours. It does nothing while your IP address is hidden.</p>
 <div class="check"><input type="checkbox" id="hideip" name="hideip" value="1" aria-describedby="hidehelp"{{if .HideIP}} checked{{end}}><label for="hideip">Hide my IP address from friends</label></div>
 <p id="hidehelp">Sends everything through relays instead of connecting directly. This is much slower, because the free relays limit speed. The relay can still see your address.</p>
-<button>Save</button></form>
-<h2>About</h2>
-<p>Shelfcat {{version}}</p>
+<noscript><div class="row"><button>Save</button></div></noscript></form>
+</section>
+
+<section id="tailscale">
+<h2>Use it anywhere with Tailscale</h2>
+{{if not .Tail.On}}<p>Shelfcat can join your Tailscale network as a machine of its own. Then any device with your Tailscale can open this page and use Audiobookshelf apps with it, wherever you are. Nothing is opened to the internet.</p>
+<form method="post" action="/tailscale"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="connect">Connect to Tailscale</button></form>
+{{else}}{{if .Tail.Host}}<p>Connected. On your devices with Tailscale:</p>
+<ul><li>This page: <strong>http://{{.Tail.Host}}</strong></li><li>Audiobookshelf apps, once turned on under Apps: <strong>http://{{.Tail.Host}}:{{.AppsPort}}</strong></li></ul>
+{{else if .Tail.SignIn}}<p><a href="{{.Tail.SignIn}}" target="_blank" rel="noreferrer">Sign in to Tailscale to finish connecting</a>. It opens in a new tab. Then come back here and <a href="/settings?tab=tailscale">reload this page</a>.</p>
+{{else if .Tail.Problem}}<p>{{.Tail.Problem}} <a href="/settings?tab=tailscale">Check again</a></p>
+{{else}}<p>Still connecting. <a href="/settings?tab=tailscale">Check again</a></p>{{end}}
+<form method="post" action="/tailscale"><input type="hidden" name="token" value="{{$token}}"><button name="do" value="disconnect">Disconnect from Tailscale</button></form>{{end}}
+</section>
+<p id="news" class="note toast" role="status"></p>
+<script nonce="{{.Nonce}}" src="/settings.js" defer></script>
 {{end}}{{template "bottom"}}{{end}}

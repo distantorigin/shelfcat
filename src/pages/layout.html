@@ -25,6 +25,12 @@ progress { display: block; width: 100%; height: 1.25rem; margin: .5rem 0 }
 .check { display: flex; align-items: center; gap: .6rem } .check input { width: auto } .check label { margin: .5rem 0 }
 textarea { word-break: break-all }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 }
+section + section { margin-top: 2.5rem }
+[role=tablist] { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: 1.5rem; border-bottom: 1px solid }
+[role=tab] { background: none; color: inherit; border: 0; border-bottom: .25rem solid transparent; cursor: pointer }
+[role=tab][aria-selected=true] { font-weight: bold; border-color: currentColor }
+[role=tabpanel] { margin: 0 }
+.toast { position: sticky; bottom: 1rem; background: Canvas } .toast:empty { padding: 0; border: 0 }
 .note, .bad { padding: .75rem 1rem; border: 2px solid; border-radius: .4rem }
 .note { border-color: #2a8a4a } .bad { border-color: #c4372b }
 </style>
