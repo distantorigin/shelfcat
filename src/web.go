@@ -486,7 +486,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 		}
 	}
 	if d.URL == "" {
-		d.URL = findABS(r.Context(), s.service)
+		d.URL = findABS(r.Context(), s.service, s.container)
 	}
 	s.render(w, "settings", page{Title: "Settings", Notice: notice, Error: problem, Data: d})
 }
@@ -699,13 +699,16 @@ func (s *web) saveKeep(w http.ResponseWriter, r *http.Request) {
 }
 
 // findABS looks for an Audiobookshelf on this computer. From inside Docker,
-// that's the computer Docker runs on, or a container beside ours.
-func findABS(ctx context.Context, service bool) string {
+// that's the computer Docker runs on, or a container beside ours. We may not
+// notice other kinds of container, but they also set service.
+func findABS(ctx context.Context, service, container bool) string {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	try := []string{"http://localhost:13378", "http://localhost:3333"}
-	if service {
-		try = []string{"http://audiobookshelf", "http://host.docker.internal:13378"}
+	if docker := []string{"http://audiobookshelf", "http://host.docker.internal:13378"}; container {
+		try = docker
+	} else if service {
+		try = append(try, docker...)
 	}
 	for _, u := range try {
 		req, err := http.NewRequestWithContext(ctx, "GET", u+"/ping", nil)
