@@ -54,7 +54,7 @@ Shelfcat's page opens in your browser. To get back to it later, open the app aga
 
 Shelfcat's page opens in your browser. To get back to it later, open Shelfcat again.
 
-**Next step:** Choose a username and password, then [connect your Audiobookshelf server and friends](connect.md).
+**Next step:** Choose a username and password, then [connect your Audiobookshelf server](../README.md#connect-your-audiobookshelf-server) and [your friends](../README.md#connect-a-friend).
 
 ## Install on a server
 
@@ -90,7 +90,7 @@ Docker starts Shelfcat again when the server restarts. Your friends and settings
 
 To build Shelfcat yourself instead, clone the repository and follow the note in its `compose.yaml`.
 
-**Next step:** [Connect your Audiobookshelf server and friends](connect.md).
+**Next step:** [Connect your Audiobookshelf server](../README.md#connect-your-audiobookshelf-server) and [your friends](../README.md#connect-a-friend).
 
 ### Use Linux without Docker
 
@@ -129,7 +129,7 @@ These steps set up Shelfcat as a systemd service that runs under your own accoun
 
 To see whether the service is running, use `systemctl --user status shelfcat`. Keep the extracted folder, because you need `install.sh` to remove Shelfcat.
 
-**Next step:** [Connect your Audiobookshelf server and friends](connect.md).
+**Next step:** [Connect your Audiobookshelf server](../README.md#connect-your-audiobookshelf-server) and [your friends](../README.md#connect-a-friend).
 
 ## Start and stop Shelfcat
 

@@ -31,7 +31,7 @@ Only apps can use port 13391. You can't add Shelfcat to an Audiobookshelf server
 
 ## What the app can do
 
-The library has your own books and those of friends who are online. It also has books from [friends of friends, and beyond](connect.md#share-with-friends-of-friends), if they chose to share that way.
+The library has your own books and those of friends who are online. It also has books from [friends of friends, and beyond](../README.md#share-with-friends-of-friends), if they chose to share that way.
 
 Your app shows these as separate libraries that you can switch between:
 

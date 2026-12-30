@@ -67,6 +67,7 @@ Section "Shelfcat (required)"
   File "${FROM}\shelfcat.exe"
   File "/oname=shelfcat.ico" "${FROM}\icon.ico"
   File "${FROM}\README.md"
+  RMDir /r "$INSTDIR\docs" ; an earlier version may have had other guides
   File /r "${FROM}\docs"
   File "${FROM}\LICENSE.txt"
   File "${FROM}\Third-party licenses.txt"

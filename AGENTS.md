@@ -32,7 +32,8 @@ Stop it with `go run ./src --dir ./tmp-shelfcat stop`, then delete the folder. I
 | --- | --- |
 | `src/` | Shelfcat and its tests |
 | `src/pages/` | The page's HTML templates and scripts, which are built into the program |
-| `docs/` | Guides for users. README.md links to them, and the downloads include them |
+| `README.md` | How Shelfcat works, connecting, sharing and privacy. The downloads include it |
+| `docs/` | Guides for things people only look up when they need them. README.md links to them, and the downloads include them. The page links to a heading in `install.md`, so keep its name |
 | `build/` | The build command. `release.go` makes the downloads. It isn't part of Shelfcat |
 | `packaging/` | The Windows installer script, Mac app, Linux install script and service, icons, and the Dockerfile for the ready-made image, which copies in finished programs |
 | `compose.yaml` | The Docker example, which is also a download. It uses the ready-made image |
@@ -170,7 +171,7 @@ If a difference is meant to be there, add it to `meantToDiffer` with the reason.
 - Comments say why, or what isn't obvious. Don't restate the code.
 - Write text that users see in plain, short sentences, without jargon. Error messages say what went wrong from the user's side.
 - Prefer the standard library. Ask before adding a dependency. Its license has to allow being included in the downloads; `build/release.go` collects the notices, and stops if it can't find one.
-- When behavior changes, update the guides in `docs/`, and README.md if it covers that. When a rule, file or command changes, update this file.
+- When behavior changes, update README.md or the guide in `docs/` that covers it. When a rule, file or command changes, update this file.
 
 ## Release a version
 

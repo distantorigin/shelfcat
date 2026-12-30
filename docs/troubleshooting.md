@@ -6,7 +6,7 @@ If your terminal can't find `shelfcat`, [use its full path](reference.md#command
 
 | Problem | What to try |
 | --- | --- |
-| Shelfcat can't reach your server | Enter an address that works [from the computer running Shelfcat](connect.md#find-the-address-to-enter). In Docker, `localhost` is the container, so use `host.docker.internal` or the server's own address. Check that the firewall on Audiobookshelf's computer allows its port |
+| Shelfcat can't reach your server | Enter an address that works [from the computer running Shelfcat](../README.md#find-the-address-to-enter). In Docker, `localhost` is the container, so use `host.docker.internal` or the server's own address. Check that the firewall on Audiobookshelf's computer allows its port |
 | New books don't show up in searches | Wait five minutes. Then check in Audiobookshelf that the API key's user can see them |
 | You can't add books to your library | In Audiobookshelf, give the API key's user permission to upload |
 
@@ -14,10 +14,10 @@ If your terminal can't find `shelfcat`, [use its full path](reference.md#command
 
 | Problem | What to try |
 | --- | --- |
-| An invite code doesn't work | Check that Shelfcat is running on both computers, and that you pasted the whole code, starting with `shelfcat:`. Codes work once and expire after a day. To replace an unused one, select **Remove** next to it on the **Friends** page, then make another |
+| An invite code doesn't work | Check that Shelfcat is running on both computers, and that you pasted the whole code, starting with `shelfcat:`. Codes work once and expire after a day. To replace an unused one, select **Cancel invite** next to it on the **Friends** page, then make another |
 | A friend shows as offline | Ask them to check that Shelfcat is running and their computer is awake. Shelfcat checks about every 45 seconds, so wait a minute |
 | Transfers are slow | When two computers can't connect directly, traffic goes through Tailscale's free relays, which limit speed and come with no guarantees. If you selected **Hide my IP address from friends**, your traffic always uses them. To allow direct connections, turn that off in **Settings**, on the **Privacy** tab, and restart Shelfcat |
-| Books from friends of friends are slow | They come through every friend in between. If you and the person who has the book both choose to, you can [connect directly](connect.md#connect-directly) |
+| Books from friends of friends are slow | They come through every friend in between. If you and the person who has the book both choose to, you can [connect directly](../README.md#connect-directly) |
 
 ## Opening Shelfcat's page or the app
 
