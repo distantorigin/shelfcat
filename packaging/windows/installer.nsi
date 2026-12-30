@@ -12,6 +12,8 @@ InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Shelf
 !include LogicLib.nsh
 !include x64.nsh
 
+Var OldCommand ; what starts Shelfcat at login
+
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Shelfcat"
 ; Shelfcat looks for this one too; see src/startup_windows.go.
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -90,7 +92,14 @@ Section "Shelfcat (required)"
 SectionEnd
 
 Section "Start automatically when I log in" Startup
-  WriteRegStr HKCU "${RUN}" "Shelfcat" 'conhost.exe --headless "$INSTDIR\shelfcat.exe" up'
+  ; Shelfcat may have added options, such as --port.
+  StrCpy $0 'conhost.exe --headless "$INSTDIR\shelfcat.exe" '
+  StrLen $1 $0
+  StrCpy $2 $OldCommand $1
+  ${If} $2 != $0
+    StrCpy $OldCommand '$0up'
+  ${EndIf}
+  WriteRegStr HKCU "${RUN}" "Shelfcat" $OldCommand
 SectionEnd
 
 Section "Desktop shortcut" Desktop
@@ -99,6 +108,7 @@ SectionEnd
 
 ; When updating, keep what was chosen before, or turned off since.
 Function .onInit
+  ReadRegStr $OldCommand HKCU "${RUN}" "Shelfcat"
   ReadRegStr $0 HKCU "${UNINSTALL}" "InstallLocation"
   ${If} $0 != ""
     ReadRegStr $0 HKCU "${RUN}" "Shelfcat"
