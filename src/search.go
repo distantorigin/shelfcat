@@ -402,18 +402,15 @@ func (n *Node) askJSON(ctx context.Context, name, path string, v any) error {
 }
 
 func (n *Node) searchFriend(ctx context.Context, name, query, scope string) ([]Book, error) {
-	var books []Book
-	err := n.askJSON(ctx, name, searchPath+"?"+url.Values{"q": {query}, "scope": {scope}}.Encode(), &books)
+	res, err := n.ask(ctx, name, searchPath+"?"+url.Values{"q": {query}, "scope": {scope}}.Encode(), nil)
 	if errors.Is(err, errNotFound) {
 		return nil, nil // they aren't sharing anything
 	}
-	if len(books) > maxPerReply {
-		books = books[:maxPerReply]
+	if err != nil {
+		return nil, err
 	}
-	for i := range books {
-		books[i].tidy()
-	}
-	return slices.DeleteFunc(books, func(b Book) bool { return b.ID == "" || b.Title == "" }), err
+	defer res.Body.Close()
+	return decodeBooks(io.LimitReader(res.Body, maxReply), maxPerReply)
 }
 
 // tidy limits what a friend's reply can do to our page.

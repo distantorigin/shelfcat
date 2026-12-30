@@ -76,13 +76,13 @@ const (
 	maxFound     = 5000
 )
 
-func decodeBooks(r io.Reader) ([]Book, error) {
+func decodeBooks(r io.Reader, most int) ([]Book, error) {
 	d := json.NewDecoder(r)
 	if t, err := d.Token(); err != nil || t != json.Delim('[') {
 		return nil, errors.New("not a list")
 	}
 	var out []Book
-	for d.More() && len(out) < maxList {
+	for d.More() && len(out) < most {
 		var b Book
 		if err := d.Decode(&b); err != nil {
 			return nil, err

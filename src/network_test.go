@@ -364,13 +364,14 @@ func TestHostileFriend(t *testing.T) {
 	if html := page.get(t, "/?q=x"); strings.Contains(html, "<script") || strings.Contains(html, `" onload="x`) {
 		t.Error("a friend put markup on our page")
 	}
-	for _, m := range []string{"endless", "garbage"} {
-		mode.Store(m)
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		if r := me.SearchAll(ctx, "x"); len(r.Results) != 0 || r.Failed != 1 {
-			t.Errorf("%s: %d results, %d failed", m, len(r.Results), r.Failed)
-		}
-		cancel()
+	mode.Store("garbage")
+	if r := me.SearchAll(context.Background(), "x"); len(r.Results) != 0 || r.Failed != 1 {
+		t.Errorf("garbage: %d results, %d failed", len(r.Results), r.Failed)
+	}
+	mode.Store("endless")
+	began := time.Now()
+	if r := me.SearchAll(context.Background(), "x"); r.Total() != 1 || time.Since(began) > 5*time.Second { // all the same book
+		t.Errorf("endless: %d results after %v", r.Total(), time.Since(began))
 	}
 	mode.Store("many")
 	if r := me.SearchAll(context.Background(), "x"); r.Total() != maxPerReply || len(r.Results) != maxResults {

@@ -214,7 +214,7 @@ func (n *Node) booksOf(ctx context.Context, name, path, tag string) (books []Boo
 	if err != nil {
 		return nil, "", false, fmt.Errorf("list of books: %w", err)
 	}
-	books, err = decodeBooks(io.LimitReader(z, maxListBytes))
+	books, err = decodeBooks(io.LimitReader(z, maxListBytes), maxList)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("list of books: %w", err)
 	}

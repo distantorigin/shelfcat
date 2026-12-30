@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"html"
 	"io"
@@ -17,14 +19,33 @@ import (
 
 // Details is everything about one book that its search result leaves out.
 type Details struct {
-	Description string    `json:",omitempty"` // simple, safe HTML
-	Publisher   string    `json:",omitempty"`
-	Year        string    `json:",omitempty"`
-	Language    string    `json:",omitempty"`
-	Genres      []string  `json:",omitempty"`
-	Chapters    []Chapter `json:",omitempty"`
-	Episodes    []Episode `json:",omitempty"`
-	Files       []BookFile
+	Description string          `json:",omitempty"` // simple, safe HTML
+	Publisher   string          `json:",omitempty"`
+	Year        string          `json:",omitempty"`
+	Language    string          `json:",omitempty"`
+	Genres      capped[string]  `json:",omitempty"`
+	Chapters    capped[Chapter] `json:",omitempty"`
+	Episodes    capped[Episode] `json:",omitempty"`
+	Files       capped[BookFile]
+}
+
+// capped is a list that only takes in so much, so that a friend can't fill our
+// memory with one that is short to write.
+type capped[T any] []T
+
+func (c *capped[T]) UnmarshalJSON(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	if t, err := d.Token(); err != nil || t != json.Delim('[') {
+		return err // null is an empty list
+	}
+	for d.More() && len(*c) < maxFiles {
+		var v T
+		if err := d.Decode(&v); err != nil {
+			return err
+		}
+		*c = append(*c, v)
+	}
+	return nil
 }
 
 type Chapter struct {
@@ -132,7 +153,7 @@ func (d *Details) tidy() {
 		*s = shorten(*s, 300)
 	}
 	d.Description = safeHTML(d.Description)
-	d.Genres = d.Genres[:min(len(d.Genres), 50)]
+	d.Genres = slices.Clone(d.Genres[:min(len(d.Genres), 50)]) // so that the rest can go
 	for i := range d.Genres {
 		d.Genres[i] = shorten(d.Genres[i], 100)
 	}

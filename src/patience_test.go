@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -41,6 +44,47 @@ func TestCheckDoesNotForgetSettings(t *testing.T) {
 	}
 }
 
+// ---- Too much of everything ----
+
+func TestRepliesAreCutShort(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	evil, _ := start(t, newDir(t, reg))
+	pair(t, evil, me, "evil", "me")
+	const many = 200000
+	var read atomic.Int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc(searchPath, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "[")
+		for range many {
+			if _, err := io.WriteString(w, `{"ID":"x","Title":"Spam, and a good deal more of it than anyone could want"},`); err != nil {
+				return
+			}
+			read.Add(1)
+		}
+		io.WriteString(w, `{"ID":"x","Title":"Last"}]`)
+	})
+	mux.HandleFunc(bookPath, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"Files":[`+strings.Repeat("{},", many)+`{}],"Episodes":[`+strings.Repeat("{},", many)+`{}]}`)
+	})
+	evil.mu.Lock()
+	evil.routes = mux
+	evil.mu.Unlock()
+	books, err := me.searchFriend(t.Context(), "evil", "x", scopeOwn)
+	if err != nil || len(books) != maxPerReply {
+		t.Errorf("%d books, %v", len(books), err)
+	}
+	if read.Load() == many {
+		t.Error("read all of a search reply that was far too long")
+	}
+	var d Details
+	if err := me.askJSON(t.Context(), "evil", bookPath+"x", &d); err != nil || len(d.Files) != maxFiles || len(d.Episodes) != maxFiles {
+		t.Errorf("%d files, %d episodes, %v", len(d.Files), len(d.Episodes), err)
+	}
+}
+
 // ---- Things that look alike ----
 
 // Someone who pauses for long gives up their place in the queue.
@@ -64,5 +108,16 @@ func TestPausedPlayerLetsGo(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Error("still waiting for the player")
+	}
+}
+
+func TestGenresAreCutShort(t *testing.T) {
+	t.Parallel()
+	var d Details
+	if err := json.Unmarshal([]byte(`{"Genres":[`+strings.Repeat(`"",`, 3*maxFiles)+`""]}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.tidy(); cap(d.Genres) > 100 {
+		t.Errorf("room for %d genres", cap(d.Genres))
 	}
 }
