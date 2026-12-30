@@ -397,7 +397,15 @@ func (a *appServer) filter(f string, l *Login) func(*item) bool {
 		}
 		return func(it *item) bool { return it.series != "" && a.seriesID(it.series) == value }
 	case "ebooks":
-		return func(it *item) bool { return (it.Ebook != "") == (value == "ebook") }
+		return func(it *item) bool {
+			switch value {
+			case "supplementary": // we don't know of any
+				return false
+			case "no-supplementary":
+				return true
+			}
+			return (it.Ebook != "") == (value == "ebook")
+		}
 	case "progress":
 		by := map[string]Progress{}
 		for _, p := range a.n.places.all(l.ID) {
