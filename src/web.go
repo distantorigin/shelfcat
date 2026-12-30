@@ -308,7 +308,7 @@ func (s *web) home(w http.ResponseWriter, r *http.Request) {
 	if d.Query != "" {
 		d.Searched = true
 		d.SearchResults = s.n.search(r.Context(), d.Query, d.Others)
-		s.n.playable(d.Results)
+		s.n.playable(r.Context(), d.Results)
 		p.Title = d.Query + ", search results"
 		if d.Own != nil {
 			p.Error = "Your own library couldn't be searched: " + d.Own.Error()

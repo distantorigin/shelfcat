@@ -604,7 +604,7 @@ func (n *Node) keepLiked(login string, it *item) {
 		// Ask our library itself, or a book could be added twice.
 		own, err := n.lib.Search(n.ctx, titleQuery(it.Book))
 		if err == nil {
-			if now := n.View(n.ctx).byID[it.ID]; now != nil {
+			if now := n.View(n.ctx).byID[it.ID]; now.covers(&it.Book) {
 				it = now // people who have it may have changed since
 			}
 			if it.mine() || slices.ContainsFunc(own, func(b Book) bool { return b.hasAudio() && itemKey(&b) == itemKey(&it.Book) }) {

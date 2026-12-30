@@ -646,7 +646,7 @@ func (a *appServer) shelves(w http.ResponseWriter, r *http.Request, l *Login, v 
 // it is online right now.
 func (a *appServer) progressItem(v *view, p Progress) obj {
 	it := v.byID[p.Item]
-	if it == nil {
+	if !it.covers(&p.Book) {
 		it = a.n.catalog.newItem(p.Book, itemKey(&p.Book))
 	}
 	o := a.itemJSON(it)

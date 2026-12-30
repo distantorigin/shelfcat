@@ -185,6 +185,52 @@ func TestJustStartedIsNotGone(t *testing.T) {
 	}
 }
 
+// A friend with closed stacks beyond ann is only found by searching. When ann
+// restarts, she forgets what she called their books.
+func TestSearchesAgainForForgottenBook(t *testing.T) {
+	t.Parallel()
+	for _, ebook := range []bool{false, true} {
+		t.Run(fmt.Sprintf("we have the ebook %v", ebook), func(t *testing.T) { t.Parallel(); testForgottenBook(t, ebook) })
+	}
+}
+
+func testForgottenBook(t *testing.T, ebook bool) {
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	if ebook {
+		mine := newFakeABS(t, fakeBook{"mine", "Cat Book", "", "", map[string][]byte{"Cat.epub": []byte("text")}, 0})
+		mine.tweak = func(_ string, _, media, _ map[string]any) { media["duration"], media["ebookFormat"] = 0, "epub" }
+		share(t, me, mine)
+	}
+	ann, _ := start(t, newDir(t, reg))
+	cat, _ := start(t, newDir(t, reg))
+	share(t, cat, newFakeABS(t, fakeBook{"x", "Cat Book", "", "", oneFile([]byte("x")), 0}))
+	pair(t, ann, me, "ann", "me")
+	pair(t, ann, cat, "ann", "cat")
+	if err := cat.SetReach(Reach{SeeWide: true, ShareWide: true, ClosedStacks: true}); err != nil {
+		t.Fatal(err)
+	}
+	p := newPhone(t, me, "Tris")
+	var id string
+	eventually(t, "the book", 30*time.Second, func() bool {
+		items := me.SearchItems(t.Context(), "cat book", section{})
+		if len(items) == 1 && items[0].hasAudio() {
+			id = items[0].ID
+		}
+		return id != ""
+	})
+	if c := p.status("POST", "/api/items/"+id+"/play", obj{}); c != 200 {
+		t.Fatalf("playing it: %d", c)
+	}
+	ann.handles.forget(ann.state().Friends[0].Theirs)
+	me.catalog.mu.Lock()
+	clear(me.catalog.details)
+	me.catalog.mu.Unlock()
+	if c := p.status("POST", "/api/items/"+id+"/play", obj{}); c != 200 {
+		t.Errorf("playing it after ann forgot it: %d", c)
+	}
+}
+
 // ---- Too much of everything ----
 
 func TestRepliesAreCutShort(t *testing.T) {

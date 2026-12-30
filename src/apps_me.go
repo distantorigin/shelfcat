@@ -238,7 +238,7 @@ func (a *appServer) setProgress(r *http.Request, l *Login, u progressUpdate) err
 		hint = &old.Book
 	}
 	it := a.n.Item(r.Context(), u.LibraryItemID, hint)
-	if it == nil && had {
+	if had && !it.covers(&old.Book) {
 		it = a.n.catalog.newItem(old.Book, itemKey(&old.Book)) // nobody who has it is online
 	}
 	if it == nil {

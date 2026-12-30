@@ -46,6 +46,11 @@ func (v *view) mine(id string) bool {
 	return it != nil && it.mine()
 }
 
+// covers reports whether it, which may be nil, will do for b. It won't if it's
+// only the ebook of an audiobook. A friend with closed stacks may have that
+// without it being in the catalogue.
+func (it *item) covers(b *Book) bool { return it != nil && (it.hasAudio() || !b.hasAudio()) }
+
 func isOwn(source string) bool { return strings.HasPrefix(source, "/") }
 
 type catalog struct {
@@ -56,7 +61,8 @@ type catalog struct {
 	onward  map[string]*friendList // what friends let us pass along
 	sent    map[string]sentList    // what we last gave friends
 	view    *view
-	found   map[string]*item // seen in searches but not in the view
+	found   map[string]*item     // seen in searches but not in the view
+	missed  map[string]time.Time // when a search for an audiobook only found the ebook
 	details map[string]*openItem
 	covers  coverCache
 }
@@ -380,7 +386,7 @@ func (c *catalog) forget(friend string) {
 	delete(c.lists, friend)
 	delete(c.onward, friend)
 	clear(c.sent)
-	c.view, c.found, c.details = nil, map[string]*item{}, map[string]*openItem{}
+	c.view, c.found, c.missed, c.details = nil, map[string]*item{}, map[string]time.Time{}, map[string]*openItem{}
 }
 
 // in returns the items of one of our libraries in the given order.
@@ -449,10 +455,10 @@ func (n *Node) SearchItems(ctx context.Context, query string, k section) []*item
 			continue
 		}
 		it := c.newItem(r.Book, itemKey(&r.Book))
-		if known := v.byID[it.ID]; known != nil {
+		if known := v.byID[it.ID]; known.covers(&r.Book) {
 			it = known
 		} else {
-			c.remember(it, r)
+			c.remember(it, r, known)
 		}
 		if !seen[it.ID] {
 			seen[it.ID] = true
@@ -462,12 +468,21 @@ func (n *Node) SearchItems(ctx context.Context, query string, k section) []*item
 	return out
 }
 
-// remember lets Item find a search result later. c.mu must be held.
-func (c *catalog) remember(it *item, r *Result) {
+// remember lets Item find a search result later. known is what the catalogue
+// has for it, if anything. c.mu must be held.
+func (c *catalog) remember(it *item, r *Result, known *item) {
 	if r.own != "" {
 		it.sources = append(it.sources, "/"+r.own)
 	}
 	it.sources = append(it.sources, r.Sources...)
+	if known != nil {
+		for _, s := range known.sources {
+			if !slices.Contains(it.sources, s) {
+				it.sources = append(it.sources, s)
+			}
+		}
+	}
+	it.textOnly = !r.have // if any of those is ours, it's only the ebook
 	if len(c.found) >= maxFound {
 		c.found = map[string]*item{}
 	}
@@ -475,13 +490,14 @@ func (c *catalog) remember(it *item, r *Result) {
 }
 
 // playable gives the results that can be played a page to do that on.
-func (n *Node) playable(results []*Result) {
+func (n *Node) playable(ctx context.Context, results []*Result) {
+	v := n.View(ctx)
 	c := &n.catalog
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, r := range results {
 		if it := c.newItem(r.Book, itemKey(&r.Book)); it.hasAudio() {
-			c.remember(it, r)
+			c.remember(it, r, v.byID[it.ID])
 			r.Play = it.ID
 		}
 	}
@@ -490,20 +506,45 @@ func (n *Node) playable(results []*Result) {
 // Item finds a book by the ID apps use. hint describes the book if we know
 // of it from elsewhere, so that it can be searched for.
 func (n *Node) Item(ctx context.Context, id string, hint *Book) *item {
-	if it := n.View(ctx).byID[id]; it != nil {
-		return it
-	}
+	known := n.View(ctx).byID[id]
 	c := &n.catalog
 	c.mu.Lock()
 	it := c.found[id]
 	c.mu.Unlock()
-	if it != nil || hint == nil {
+	if it == nil || known.covers(&it.Book) {
+		it = known
+	}
+	if hint == nil || it.covers(hint) {
 		return it
 	}
-	for _, it := range n.SearchItems(ctx, titleQuery(*hint), section{podcasts: hint.Podcast}) {
-		if it.ID == id {
+	if again := n.searchFor(ctx, id, hint, it != nil); again != nil {
+		return again
+	}
+	return it
+}
+
+// searchFor looks for a book that the catalogue doesn't have. If we have its
+// ebook to offer instead, it doesn't keep trying while the search finds nothing.
+func (n *Node) searchFor(ctx context.Context, id string, b *Book, ebook bool) *item {
+	c := &n.catalog
+	c.mu.Lock()
+	missed := c.missed[id]
+	c.mu.Unlock()
+	if ebook && time.Since(missed) < time.Minute {
+		return nil
+	}
+	for _, it := range n.SearchItems(ctx, titleQuery(*b), section{podcasts: b.Podcast}) {
+		if it.ID == id && it.covers(b) {
 			return it
 		}
+	}
+	if ebook && ctx.Err() == nil {
+		c.mu.Lock()
+		if len(c.missed) >= maxFound {
+			clear(c.missed)
+		}
+		c.missed[id] = time.Now()
+		c.mu.Unlock()
 	}
 	return nil
 }
@@ -673,17 +714,16 @@ func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool)
 		return o, err
 	}
 	// Friends forget what they called a book that only a search found.
-	for _, again := range n.SearchItems(ctx, titleQuery(it.Book), section{podcasts: it.Podcast}) {
-		if again.ID == it.ID {
-			return n.openKnown(ctx, again, ok)
-		}
+	if again := n.searchFor(ctx, it.ID, &it.Book, errors.Is(err, errNotFound)); again != nil {
+		return n.openKnown(ctx, again, ok)
 	}
 	return nil, err
 }
 
-// openKnown does that without searching.
+// openKnown does that without searching. If some sources don't answer and ok
+// accepts none of the others, the error is both errNotFound and errUnavailable.
 func (n *Node) openKnown(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
-	err := errUnavailable
+	var refused, failed error
 	sources := n.byAvailability(it.sources)
 	last := len(sources)
 	for i := 0; i < len(sources); i++ {
@@ -701,13 +741,17 @@ func (n *Node) openKnown(ctx context.Context, it *item, ok func(*openItem) bool)
 			return nil, ctx.Err()
 		case oerr != nil:
 			n.logf("opening %s: %v", it.ID, oerr)
+			failed = errUnavailable
 		case ok(o):
 			return o, nil
 		default:
-			err = errNotFound
+			refused = errNotFound
 		}
 	}
-	return nil, err
+	if refused == nil {
+		return nil, errUnavailable
+	}
+	return nil, errors.Join(refused, failed)
 }
 
 // tracks lists the audio of a book in order.

@@ -572,7 +572,8 @@ func (n *Node) search(ctx context.Context, query string, others bool) SearchResu
 	}
 	for _, r := range out.Results {
 		// Our own copy may not have matched, if it says less about the book.
-		r.have = r.Mine || v.mine(n.catalog.id("item", itemKey(&r.Book)))
+		it := v.byID[n.catalog.id("item", itemKey(&r.Book))]
+		r.have = r.Mine || it.covers(&r.Book) && it.mine()
 		r.Mine = r.Mine || r.have && !r.Podcast // a friend may have more episodes
 	}
 	if others {

@@ -233,7 +233,7 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 		hint = &old.Book
 	}
 	it := a.n.Item(ctx, s.LibraryItemID, hint)
-	if it == nil && had {
+	if had && !it.covers(&old.Book) {
 		it = a.n.catalog.newItem(old.Book, itemKey(&old.Book))
 	}
 	if it == nil || s.ID == "" {

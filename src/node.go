@@ -114,7 +114,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 	n.handles.secret = mac.Sum(nil)
 	mac = hmac.New(sha256.New, raw[:])
 	mac.Write([]byte("shelfcat app IDs"))
-	n.catalog = catalog{secret: mac.Sum(nil), lists: map[string]*friendList{}, onward: map[string]*friendList{}, sent: map[string]sentList{}, found: map[string]*item{}, details: map[string]*openItem{}}
+	n.catalog = catalog{secret: mac.Sum(nil), lists: map[string]*friendList{}, onward: map[string]*friendList{}, sent: map[string]sentList{}, found: map[string]*item{}, missed: map[string]time.Time{}, details: map[string]*openItem{}}
 	if n.places, err = loadListeners(dir); err != nil {
 		return nil, err
 	}
