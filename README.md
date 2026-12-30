@@ -217,7 +217,7 @@ While **See books from people beyond my friends** is on, your Shelfcat also pass
 
 - **Distance:** Books travel up to 20 steps, where each step is from one friend to the next. Everyone in between has to be online, with Shelfcat running, for a book to play.
 - **Speed:** A book is only as fast as the slowest connection along the way. If several people have it, Shelfcat uses the nearest one that's online. To skip the friends in between, see [Connect directly](#connect-directly).
-- **Delay:** Books from far away can take several minutes to show up, or to disappear after someone goes offline.
+- **Delay:** Books from far away can take several minutes to show up. After someone goes offline or stops sharing, their books can stay listed for up to an hour, but they won't play.
 
 ### Connect directly
 
