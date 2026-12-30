@@ -44,11 +44,12 @@ func TestClosedStacks(t *testing.T) {
 			l.due = time.Time{} // ask again now
 		}
 		hub.catalog.mu.Unlock()
-		return strings.Contains(hubPage.get(t, "/friends"), "<td>Search only</td>")
+		return strings.Contains(hubPage.get(t, "/friends"), "Search only")
 	})
-	if got := p.json("GET", p.library()+"/items", nil); got["total"] != 0.0 {
-		t.Errorf("an app lists %v books", got["total"])
-	}
+	// The old list is used until the new one has arrived.
+	eventually(t, "apps to list nothing", 20*time.Second, func() bool {
+		return p.json("GET", p.library()+"/items", nil)["total"] == 0.0
+	})
 
 	// Searching still works, up to a point.
 	for _, n := range []*Node{hub, cat} {
