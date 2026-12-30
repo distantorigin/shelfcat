@@ -482,7 +482,9 @@ func (n *Node) keepPlaces(ctx context.Context) {
 		n.places.moved = false
 		n.places.mu.Unlock()
 		inUse := time.Since(time.UnixMilli(n.apps.used.Load())) < 2*time.Minute
-		if !moved && !inUse && time.Since(synced) < idleSync {
+		// It takes a while until our library lists a new book.
+		added := time.Since(time.UnixMilli(n.added.Load())) < 10*time.Minute
+		if !moved && !inUse && !added && time.Since(synced) < idleSync {
 			continue
 		}
 		if err := n.syncPlaces(ctx); err != nil {

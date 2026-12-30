@@ -435,6 +435,9 @@ func (n *Node) run(t *Transfer) {
 			return // Shelfcat is closing: stay in the queue for next time
 		}
 		n.logf("transfer of %q ended: %d %v", t.Book.Title, s, err)
+		if s == finished {
+			n.added.Store(time.Now().UnixMilli())
+		}
 		n.forgetFiles(t.Ref) // first, as saving fails if the disk is full
 		if uerr := n.update(func(st *State) error {
 			st.Queue = slices.DeleteFunc(st.Queue, func(w Wanted) bool { return w.Ref == t.Ref })

@@ -69,6 +69,7 @@ type Node struct {
 	guests   guests
 	places   *listeners
 	syncing  sync.Mutex   // held while syncing places
+	added    atomic.Int64 // when a transfer last finished, in Unix milliseconds
 	caughtUp atomic.Int64 // when that was last tried, in Unix milliseconds
 	apps     *appServer
 	appsAddr string // where they connect, when turned on
