@@ -168,7 +168,7 @@ On the **Friends** page, select **Remove** in your friend's row, then confirm. T
    - **Add to my library** copies it to your Audiobookshelf server. This button appears once you've connected a server.
    - **Download** saves it through your browser. A book with several files arrives as a zip.
 
-You can follow added books under **Transfers**, which updates by itself. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
+You can follow added books under **Transfers**, which updates by itself. If your friend or your Audiobookshelf server goes offline, or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
 
 Shelfcat keeps each book on its own computer until all of it has arrived, and then sends it to Audiobookshelf. The disk that holds [Shelfcat's files](docs/reference.md#files) needs enough free space for that. Shelfcat fetches two books at a time, and keeps what has arrived of any that are waiting to carry on.
 

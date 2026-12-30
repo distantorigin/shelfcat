@@ -60,6 +60,30 @@ func TestUploadStartsWhenAllIsHere(t *testing.T) {
 	}
 }
 
+// Books wait while our own Audiobookshelf is away.
+func TestTransferWaitsForOurServer(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t)
+	share(t, me, mine)
+	share(t, ann, newFakeABS(t, fakeBook{"b", "Emma", "", "", oneFile([]byte("x")), 0}))
+	pair(t, ann, me, "ann", "me")
+	src := sourcesOf(t, me, "emma")
+	mine.intercept(func(w http.ResponseWriter, r *http.Request) bool { w.WriteHeader(502); return true })
+	if err := me.StartTransfer(Book{Title: "Emma"}, src); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "waiting", 10*time.Second, func() bool { return me.Transfers()[0].Status() == "Waiting for your Audiobookshelf server" })
+	if len(me.state().Queue) != 1 {
+		t.Error("it left the queue")
+	}
+	mine.intercept(nil)
+	tryAgain(me)
+	eventually(t, "the book", 10*time.Second, func() bool { return len(mine.uploaded()) == 1 })
+}
+
 // An early "OK" doesn't mean that the whole book was saved.
 func TestEarlyOK(t *testing.T) {
 	t.Parallel()
@@ -80,6 +104,57 @@ func TestEarlyOK(t *testing.T) {
 	if err == nil || !read.Load() {
 		t.Errorf("read %v, %v", read.Load(), err)
 	}
+}
+
+// Files that have arrived are kept, for when an upload fails, the friend goes
+// offline or Shelfcat restarts.
+func TestArrivedFilesAreKept(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	dir := newDir(t, reg)
+	me, _ := start(t, dir)
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t)
+	share(t, me, mine)
+	theirs := newFakeABS(t, fakeBook{"b", "Emma", "", "", map[string][]byte{"1.mp3": []byte("one"), "2.mp3": []byte("two")}, 0})
+	share(t, ann, theirs)
+	pair(t, ann, me, "ann", "me")
+	src := sourcesOf(t, me, "emma")
+	var refuse atomic.Bool
+	refuse.Store(true)
+	mine.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/api/upload" && refuse.Load() {
+			w.WriteHeader(502)
+			return true
+		}
+		return false
+	})
+	if err := me.StartTransfer(Book{Title: "Emma"}, src); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a failed upload", 20*time.Second, func() bool { return me.Transfers()[0].Status() == "Waiting for your Audiobookshelf server" })
+	me.Close()
+	os.MkdirAll(filepath.Join(dir, "incoming", "old"), 0o700)
+	refuse.Store(false)
+	me, _ = start(t, dir)
+	eventually(t, "the book", 40*time.Second, func() bool { return len(mine.uploaded()) == 1 })
+	if u := mine.uploaded()[0]; string(u.files["1.mp3"])+string(u.files["2.mp3"]) != "onetwo" {
+		t.Errorf("uploaded %q", u.files)
+	}
+	eventually(t, "the clean-up", 10*time.Second, func() bool { left, _ := os.ReadDir(me.incoming()); return len(left) == 0 })
+	theirs.mu.Lock()
+	defer theirs.mu.Unlock()
+	if n := len(slices.DeleteFunc(slices.Clone(theirs.paths), func(p string) bool { return !strings.HasSuffix(p, "/download") })); n != 2 {
+		t.Errorf("the 2 files were fetched %d times", n)
+	}
+}
+
+// tryAgain is as when a friend comes online.
+func tryAgain(n *Node) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	close(n.arrived)
+	n.arrived = make(chan struct{})
 }
 
 // The ebook and the audiobook can be one result, with both as sources.

@@ -77,6 +77,7 @@ type BookFile struct {
 var (
 	errNoLibrary = errors.New("no Audiobookshelf server is set up")
 	errNotFound  = errors.New("not found")
+	errAway      = errors.New("couldn't reach Audiobookshelf") // it may be back soon
 )
 
 // The key must never follow a redirect to somewhere else.
@@ -122,11 +123,13 @@ func (s *Server) doWith(c *http.Client, ctx context.Context, method, path string
 func (s *Server) getJSON(ctx context.Context, path string, v any) error {
 	res, err := s.do(ctx, "GET", path, nil, nil)
 	if err != nil {
-		return fmt.Errorf("couldn't reach Audiobookshelf: %w", err)
+		return fmt.Errorf("%w: %w", errAway, err)
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusOK:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return fmt.Errorf("%w: it replied %s", errAway, res.Status)
 	case http.StatusUnauthorized:
 		return errors.New("Audiobookshelf didn't accept the API key")
 	case http.StatusNotFound:
@@ -635,7 +638,7 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 	pr.Close() // unblocks the sender if Audiobookshelf answered early
 	serr := <-sent
 	if err != nil {
-		return fmt.Errorf("couldn't send this to your Audiobookshelf: %w", err)
+		return fmt.Errorf("couldn't send this to your Audiobookshelf: %w: %w", errAway, err)
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -654,6 +657,8 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		return errors.New("your Audiobookshelf already has files for this book")
 	case http.StatusRequestTimeout:
 		return errors.New("sending this to your Audiobookshelf took longer than the five minutes it allows")
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return fmt.Errorf("couldn't send this to your Audiobookshelf: %w: it replied %s", errAway, res.Status)
 	default:
 		return fmt.Errorf("your Audiobookshelf refused the upload (%s)", res.Status)
 	}
