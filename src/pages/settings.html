@@ -11,7 +11,12 @@
 {{range .Choices}}{{$c := .}}<label for="{{.Field}}">{{.Label}}</label>
 <select id="{{.Field}}" name="{{.Field}}">{{range .Options}}<option value="{{.ID}}"{{if eq .ID $c.Chosen}} selected{{end}}>{{.Name}}</option>{{end}}</select>
 {{end}}<div class="row"><button>{{if .HasServer}}Save{{else}}Connect{{end}}</button></div></form>
-{{if .HasServer}}<form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="off" value="1"><button>Disconnect and stop sharing</button></form>{{end}}
+{{if .HasServer}}<form method="post" action="/keep"><input type="hidden" name="token" value="{{$token}}">
+<label for="after">Automatically add to library after a user listens for</label>
+<select id="after" name="after" aria-describedby="keephelp">{{range .KeepChoices}}<option value="{{.Minutes}}"{{if eq .Minutes $.Data.KeepAfter}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+<p id="keephelp">Copies a friend's book to your Audiobookshelf once someone has listened to it for that long in all. This doesn't include podcasts.</p>
+<div class="row"><button>Save</button></div></form>
+<form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="off" value="1"><button>Disconnect and stop sharing</button></form>{{end}}
 <h2>Signing in</h2>
 <form method="post" action="/account"><input type="hidden" name="token" value="{{$token}}">
 <label for="current">Current password</label><input id="current" name="current" type="password" required autocomplete="current-password">

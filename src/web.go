@@ -103,6 +103,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.form("/listened", s.listened)
 	s.form("/transfers", s.changeTransfer)
 	s.form("/privacy", s.savePrivacy)
+	s.form("/keep", s.saveKeep)
 	s.mux.HandleFunc("GET /apps", func(w http.ResponseWriter, r *http.Request) { s.appsPage(w, r, "", "", nil) })
 	s.form("/apps", s.changeApps)
 	s.form("/startup", s.saveStartup)
@@ -366,6 +367,8 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 		HasServer, HideIP  bool
 		SeeWide, ShareWide bool // friends of friends
 		Direct             bool
+		KeepAfter          int // minutes
+		KeepChoices        any
 		Service, Startup   bool
 		Name               string // to sign in with
 		Tail               tailnetStatus
@@ -375,6 +378,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 	st := s.n.state()
 	d.HasServer, d.HideIP = st.Server != nil, st.HideIP
 	d.SeeWide, d.ShareWide, d.Direct = !st.NearOnly, st.ShareWide, st.Direct
+	d.KeepAfter, d.KeepChoices = st.KeepAfter, keepChoices
 	if st.Page != nil {
 		d.Name = st.Page.Name
 	}
@@ -582,6 +586,21 @@ func (s *web) savePrivacy(w http.ResponseWriter, r *http.Request) {
 		notice = "Saved. The change to your IP address setting takes effect when you restart Shelfcat."
 	}
 	s.settingsPage(w, r, notice, "")
+}
+
+func (s *web) saveKeep(w http.ResponseWriter, r *http.Request) {
+	minutes, err := strconv.Atoi(r.PostFormValue("after"))
+	if err != nil || !slices.ContainsFunc(keepChoices, func(c keepChoice) bool { return c.Minutes == minutes }) {
+		err = errors.New("choose one of the times in the list")
+	}
+	if err == nil {
+		err = s.n.update(func(st *State) error { st.KeepAfter = minutes; return nil })
+	}
+	if err != nil {
+		s.settingsPage(w, r, "", err.Error())
+		return
+	}
+	s.settingsPage(w, r, "Saved.", "")
 }
 
 // findABS looks for an Audiobookshelf on this computer. From inside Docker,

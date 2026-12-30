@@ -461,6 +461,57 @@ func (n *Node) findAgain(ctx context.Context, b Book) []string {
 	return nil
 }
 
+// ---- Adding books that people keep listening to ----
+
+type keepChoice struct {
+	Minutes int
+	Name    string
+}
+
+// keepChoices are how long that can take.
+var keepChoices = []keepChoice{{0, "Never"}, {30, "30 minutes"}, {60, "1 hour"}, {2 * 60, "2 hours"}, {6 * 60, "6 hours"}}
+
+// keepLiked adds a book to our own library once someone has listened to it for
+// long enough, if that's turned on. It does so once for each listener, so a
+// book that's cancelled or deleted later doesn't come back. Podcasts are left
+// out, because adding one copies every episode.
+func (n *Node) keepLiked(login string, it *item) {
+	st := n.state()
+	if st.KeepAfter <= 0 || st.Server == nil || it.Podcast {
+		return
+	}
+	kept := func(from, to bool) (changed bool) {
+		n.places.change(login, func(r *Listener) {
+			h := r.Books[it.ID]
+			if changed = h.Seconds >= float64(st.KeepAfter*60) && h.Kept == from; changed {
+				h.Kept = to
+				r.Books[it.ID] = h
+			}
+		})
+		return changed
+	}
+	if !kept(false, true) {
+		return
+	}
+	go func() {
+		// Ask our library itself, or a book could be added twice.
+		own, err := n.lib.Search(n.ctx, titleQuery(it.Book))
+		if err == nil {
+			if now := n.View(n.ctx).byID[it.ID]; now != nil {
+				it = now // people who have it may have changed since
+			}
+			if it.mine() || slices.ContainsFunc(own, func(b Book) bool { return itemKey(&b) == itemKey(&it.Book) }) {
+				return
+			}
+			err = n.StartTransfer(it.Book, it.sources)
+		}
+		if err != nil {
+			n.logf("adding %q after listening to it: %v", it.Title, err)
+			kept(true, false) // try again when they listen some more
+		}
+	}()
+}
+
 // titleQuery makes a search that finds a book we know of.
 func titleQuery(b Book) string {
 	q := normal(b.Title + " " + b.Author)

@@ -143,6 +143,7 @@ func (a *appServer) syncSession(w http.ResponseWriter, r *http.Request, l *Login
 		p := a.progress(l, s.item, s.episode, s.epTitle, progressUpdate{CurrentTime: u.CurrentTime, Duration: length}, now)
 		if u.TimeListened != nil {
 			a.n.places.change(l.ID, func(rec *Listener) { rec.sat(s.item, sat, *u.TimeListened, now) })
+			a.n.keepLiked(l.ID, s.item)
 		}
 		a.tell(l.ID, "user_item_progress_updated", obj{"id": p["id"], "sessionId": s.id, "deviceDescription": "", "data": p})
 	}
@@ -251,5 +252,6 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 		sat.Player = shorten(s.MediaPlayer, 100)
 		rec.sat(it, sat, total-before, at)
 	})
+	a.n.keepLiked(l.ID, it)
 	return obj{"id": s.ID, "success": true, "progressSynced": newer}
 }

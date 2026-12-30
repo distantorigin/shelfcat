@@ -53,7 +53,7 @@ In `src/`:
 | `handles.go` | The stand-ins for book IDs that friends see |
 | `abs.go` | Client for our own Audiobookshelf, the in-memory book index, safe filenames, uploads |
 | `details.go` | One book in full: files, chapters, episodes, covers |
-| `transfer.go` | Fetching books from friends, resuming, and the queue of books to add |
+| `transfer.go` | Fetching books from friends, resuming, the queue of books to add, and adding ones people keep listening to |
 | `catalog.go` | Everyone's books combined into one library, for apps |
 | `apps.go` | The Audiobookshelf-compatible server that apps connect to: its routes, and turning it on |
 | `apps_login.go`, `apps_library.go`, `apps_items.go`, `apps_play.go`, `apps_me.go`, `apps_socket.go` | What that server answers: logging in; libraries; books and files; playing; places and statistics; live updates |

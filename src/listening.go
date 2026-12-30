@@ -89,6 +89,7 @@ const maxSittings = 300 // for each login
 type heard struct {
 	ID, Title, Author string
 	Seconds           float64
+	Kept              bool `json:",omitempty"` // we've seen to it being in our own library
 }
 
 // listeners is saved to listening.json.
@@ -291,7 +292,7 @@ func (r *Listener) listened(it *item, seconds float64, at time.Time) {
 	}
 	r.Days[at.Format(time.DateOnly)] += seconds
 	h := r.Books[it.ID]
-	r.Books[it.ID] = heard{ID: it.ID, Title: it.Title, Author: it.Author, Seconds: h.Seconds + seconds}
+	r.Books[it.ID] = heard{ID: it.ID, Title: it.Title, Author: it.Author, Seconds: h.Seconds + seconds, Kept: h.Kept}
 }
 
 // sat adds to someone's statistics, and to the sitting that now has this ID.

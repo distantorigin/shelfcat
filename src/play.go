@@ -229,7 +229,9 @@ func (s *web) listened(w http.ResponseWriter, r *http.Request) {
 		}
 		sat.Episode, sat.EpTitle, sat.Duration = id, e.Title, o.file(e.File).Seconds
 	}
-	s.n.places.change(s.listener(), func(rec *Listener) { rec.sat(it, sat, seconds, now) })
+	who := s.listener()
+	s.n.places.change(who, func(rec *Listener) { rec.sat(it, sat, seconds, now) })
+	s.n.keepLiked(who, it)
 	w.WriteHeader(http.StatusNoContent)
 }
 
