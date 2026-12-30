@@ -421,11 +421,8 @@ func TestRealUploads(t *testing.T) {
 		}
 		b.Seconds = 60
 		return l.Add(context.Background(), b, files, into(t.TempDir(), func(f BookFile) io.ReadCloser {
-			_, name, numbered := strings.Cut(f.Name, " - ")
-			if !numbered {
-				name = f.Name
-			}
-			r, err := os.Open(filepath.Join(src, name))
+			parts := strings.Split(f.Name, " - ")
+			r, err := os.Open(filepath.Join(src, parts[len(parts)-1]))
 			if err != nil {
 				t.Error(err)
 			}
@@ -483,9 +480,14 @@ func TestRealUploads(t *testing.T) {
 	if err := add(Book{Title: "Order", Author: "Bo", Subtitle: "It's"}, "Zed.mp3", "Alpha.mp3"); err != nil {
 		t.Fatal(err)
 	}
-	id = find("the one with two files", func(b Book) bool { return b.Title == "Order" && b.Subtitle == "It's" }).ID
-	if _, v := a.call(a.admin, "GET", "/api/items/"+id+"?expanded=1", nil); count(at(v, "media", "tracks")) != 2 || !strings.Contains(fmt.Sprint(at(v, "media", "tracks", 0)), "Zed") {
-		t.Errorf("playing order: %v", at(v, "media", "tracks"))
+	if err := add(Book{Title: "2", Author: "Bo", Subtitle: "It's"}, "Zed.mp3", "Alpha.mp3"); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"Order", "2"} {
+		id = find("the one with two files", func(b Book) bool { return b.Title == title && b.Subtitle == "It's" }).ID
+		if _, v := a.call(a.admin, "GET", "/api/items/"+id+"?expanded=1", nil); count(at(v, "media", "tracks")) != 2 || !strings.Contains(fmt.Sprint(at(v, "media", "tracks", 0)), "Zed") {
+			t.Errorf("playing order of %s: %v", title, at(v, "media", "tracks"))
+		}
 	}
 
 	pod := Book{Title: "The Friend's Pod", Author: "Host", Podcast: true, Episodes: 1}
