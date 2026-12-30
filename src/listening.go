@@ -546,6 +546,7 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		p  Progress
 	}
 	var pushes []push
+	var pulled []obj
 	var drops []string // IDs of places in Audiobookshelf
 	n.places.with(login.ID, func(r *Listener) {
 		for id, b := range own {
@@ -579,11 +580,15 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 				p.Synced, p.SyncedAs = p.Updated, b.ID
 				r.Progress[id] = &p
 				n.places.dirty = true
+				pulled = append(pulled, p.forApps(login.ID))
 			case here != nil && here.Updated > there.LastUpdate+slack && (here.Current > 0 || here.Finished):
 				pushes = append(pushes, push{b.ID, *here})
 			}
 		}
 	})
+	for _, p := range pulled {
+		n.apps.tell(login.ID, "user_item_progress_updated", obj{"id": p["id"], "data": p})
+	}
 	for _, id := range drops {
 		res, err := srv.do(ctx, "DELETE", "/api/me/progress/"+url.PathEscape(id), nil, nil)
 		if err != nil {

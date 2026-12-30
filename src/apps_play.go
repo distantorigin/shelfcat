@@ -232,7 +232,8 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 		if s.EpisodeID != "" {
 			title = shorten(s.DisplayTitle, 500)
 		}
-		a.progress(l, it, s.EpisodeID, title, u, time.Now())
+		p := a.progress(l, it, s.EpisodeID, title, u, time.Now())
+		a.tell(l.ID, "user_item_progress_updated", obj{"id": p["id"], "data": p})
 	}
 	a.n.places.change(l.ID, func(rec *Listener) {
 		total := clampSeconds(s.TimeListening)
