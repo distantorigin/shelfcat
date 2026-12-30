@@ -323,7 +323,7 @@ func (n *Node) Invite(name string) (string, error) {
 			return err
 		}
 		st.Invites = append(st.Invites, &Invite{
-			Name: name, Temp: temp.Public(), Mine: mine, Expires: time.Now().Add(inviteLifetime),
+			Name: name, Temp: temp.Public(), Mine: mine, Expires: time.Now().Round(0).Add(inviteLifetime), // Round, as only the time of day counts time spent asleep
 		})
 		return nil
 	})
