@@ -349,11 +349,16 @@ func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem 
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, "friends", page{Title: "Friends", Error: problem, Data: struct {
-		Link    string
-		Friends []friendRow
-		Nonce   string
-	}{link, rows, allowScript(w)}})
+	d := struct {
+		Link       string
+		Friends    []friendRow
+		Nonce      string
+		Code, Name string // to try again with
+	}{Link: link, Friends: rows, Nonce: allowScript(w)}
+	if problem != "" && r.URL.Path == "/join" {
+		d.Code, d.Name = r.PostFormValue("link"), r.PostFormValue("name")
+	}
+	s.render(w, "friends", page{Title: "Friends", Error: problem, Data: d})
 }
 
 func (s *web) invite(w http.ResponseWriter, r *http.Request) {

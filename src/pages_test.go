@@ -425,3 +425,13 @@ func TestEveryButtonNeedsToken(t *testing.T) {
 		t.Errorf("unknown command: %d", got)
 	}
 }
+
+func TestFailedJoinKeepsCode(t *testing.T) {
+	t.Parallel()
+	_, s := start(t, newDir(t, testRelay(t)))
+	_, b := s.post(t, "/join", url.Values{"link": {"shelfcat:oops"}, "name": {"Aunt Bea"}})
+	want(t, "after failing", string(b), "complete invite code", `value="shelfcat:oops"`, `value="Aunt Bea"`)
+	if strings.Contains(s.get(t, "/friends"), "oops") {
+		t.Error("the code stayed")
+	}
+}
