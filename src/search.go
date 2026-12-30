@@ -37,7 +37,7 @@ const (
 	scopeRelay  = "relay"  // your own books, for someone I know and you don't, if you share further
 	maxQuery    = 200      // bytes
 	maxPerReply = 300      // books
-	maxReply    = 16 << 20 // bytes
+	maxReply    = 48 << 20 // bytes; the longest podcasts need most of this
 )
 
 type friendCtxKey struct{}
