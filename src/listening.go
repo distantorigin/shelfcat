@@ -68,6 +68,7 @@ type Listener struct {
 	Days      map[string]float64 // seconds listened, by date
 	Books     map[string]heard   // and by item
 	Dropped   map[string]int64   `json:",omitempty"` // when places were discarded, by key
+	Undone    map[string]int64   `json:",omitempty"` // Progress.There of those places, if known
 	Offline   []heard            // recent sessions reported by apps that were offline
 	Sessions  []*sitting         `json:",omitempty"` // the latest, oldest first
 }
@@ -161,6 +162,9 @@ func (l *listeners) with(login string, fn func(*Listener)) {
 	}
 	if r.Dropped == nil {
 		r.Dropped = map[string]int64{}
+	}
+	if r.Undone == nil {
+		r.Undone = map[string]int64{}
 	}
 	fn(r)
 }
@@ -495,9 +499,12 @@ func (n *Node) keepPlaces(ctx context.Context) {
 // discard forgets a place, and remembers that so that syncing doesn't bring
 // it back.
 func (r *Listener) discard(key string, now time.Time) {
-	if r.Progress[key] != nil {
+	if p := r.Progress[key]; p != nil {
 		delete(r.Progress, key)
 		r.Dropped[key] = now.UnixMilli()
+		if delete(r.Undone, key); p.There > 0 {
+			r.Undone[key] = p.There
+		}
 	}
 }
 
@@ -561,8 +568,10 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			here, there := r.Progress[id], theirs[b.ID]
 			const slack = 1000 // ms; so rounding doesn't make copies go in circles
 			when, dropped := r.Dropped[id]
-			if dropped && (here != nil || there.LastUpdate == 0 || there.LastUpdate > when+slack) {
+			again := there.LastUpdate > when+slack && there.LastUpdate != r.Undone[id] // the clock there may be ahead
+			if dropped && (here != nil || there.LastUpdate == 0 || again) {
 				delete(r.Dropped, id) // done, or it was started again since
+				delete(r.Undone, id)
 				dropped = false
 				n.places.dirty = true
 			}
