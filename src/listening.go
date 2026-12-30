@@ -527,6 +527,7 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		ID                       string
 		LibraryItemID, EpisodeID string
 		Duration, CurrentTime    float64
+		EbookProgress            float64
 		IsFinished               bool
 		LastUpdate, StartedAt    int64
 		FinishedAt               int64
@@ -582,16 +583,29 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 				here.There = 0 // so that discarding it leaves the ebook's place alone
 				continue
 			}
+			// An audiobook can have its ebook with it. Opening that there gives the
+			// book a place at 0, unless it had one.
+			onlyRead := func(c Book) bool {
+				there := theirs[c.ID]
+				return c.hasAudio() && there.EbookProgress > 0 && there.CurrentTime == 0 && there.Duration == 0 && !there.IsFinished &&
+					here != nil && here.SyncedAs != c.ID && (here.Current > 0 || here.Finished)
+			}
+			heard := func(c Book) int64 {
+				if onlyRead(c) {
+					return 0
+				}
+				return theirs[c.ID].LastUpdate
+			}
 			// The copy last listened to, or else the one we synced with. If the place
 			// was discarded in the one we synced with, it shouldn't go to another.
 			b := copies[0]
 			for _, c := range copies {
-				last, synced := theirs[b.ID].LastUpdate, here != nil && here.SyncedAs == c.ID
-				if synced && theirs[c.ID].LastUpdate == 0 && here.Updated == here.Synced {
+				last, synced := heard(b), here != nil && here.SyncedAs == c.ID
+				if synced && heard(c) == 0 && here.Updated == here.Synced {
 					b = c
 					break
 				}
-				if theirs[c.ID].LastUpdate > last || last == 0 && synced {
+				if heard(c) > last || last == 0 && synced {
 					b = c
 				}
 			}
@@ -620,6 +634,9 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			// book, may only say that the ebook was opened or finished.
 			if fromEbook && b.hasAudio() && here.SyncedAs != b.ID && here.Current == 0 && here.Duration == 0 && (!here.Finished || here.Updated == here.Synced) {
 				pull, push = there.LastUpdate > 0, false
+			}
+			if onlyRead(b) {
+				pull, push = false, true
 			}
 			switch {
 			case dropped && !b.hasAudio() && r.Undone[id] == 0:

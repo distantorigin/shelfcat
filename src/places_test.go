@@ -459,6 +459,54 @@ func TestSavingPlacesInOrder(t *testing.T) {
 
 // Shelfcat 0.1 may have saved the ebook's place, which says nothing about the
 // audiobook.
+// An audiobook can have its ebook with it, and opening that there gives the
+// book a place at 0.
+func TestReadingKeepsPlace(t *testing.T) {
+	t.Parallel()
+	for _, two := range []bool{false, true} {
+		n, _ := start(t, newDir(t, testRelay(t)))
+		books := []fakeBook{{"both", "Book", "", "", oneFile([]byte("x")), 0}}
+		if two {
+			books = append(books, fakeBook{"audio", "Book", "", "", oneFile([]byte("x")), 0})
+		}
+		abs := newFakeABS(t, books...)
+		abs.user = "tris"
+		share(t, n, abs)
+		p := newPhone(t, n, "Tris")
+		place := "/api/me/progress/" + p.item("book")
+		sync := func() {
+			t.Helper()
+			if err := n.syncPlaces(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		there := func(id string) any {
+			abs.mu.Lock()
+			defer abs.mu.Unlock()
+			return abs.places[id]["currentTime"]
+		}
+		p.status("PATCH", place, obj{"currentTime": 30, "duration": 600})
+		if two {
+			abs.mu.Lock()
+			abs.places["audio"] = obj{"libraryItemId": "audio", "id": "place-audio", "currentTime": 30.0, "duration": 600.0, "lastUpdate": time.Now().UnixMilli() + 1500}
+			abs.mu.Unlock()
+			sync()
+		}
+		abs.mu.Lock()
+		abs.places["both"] = obj{"libraryItemId": "both", "id": "place-both", "currentTime": 0.0, "duration": 0.0, "ebookProgress": 0.1, "lastUpdate": time.Now().UnixMilli() + 5000}
+		abs.mu.Unlock()
+		for range 2 {
+			sync()
+		}
+		if v := p.json("GET", place, nil); v["currentTime"] != 30.0 {
+			t.Errorf("two copies %v: after reading the ebook, the place is %v", two, v["currentTime"])
+		}
+		if !two && there("both") != 30.0 {
+			t.Errorf("Audiobookshelf has %v", there("both"))
+		}
+	}
+}
+
 func TestOldEbookPlace(t *testing.T) {
 	t.Parallel()
 	for _, finished := range []bool{false, true} {
