@@ -94,7 +94,8 @@ type heard struct {
 
 // listeners is saved to listening.json.
 type listeners struct {
-	dir string
+	dir    string
+	saving sync.Mutex
 
 	mu    sync.Mutex
 	by    map[string]*Listener // by login ID
@@ -118,6 +119,8 @@ func loadListeners(dir string) (*listeners, error) {
 }
 
 func (l *listeners) save() error {
+	l.saving.Lock() // or an older version could be written last
+	defer l.saving.Unlock()
 	l.mu.Lock()
 	if !l.dirty {
 		l.mu.Unlock()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -114,5 +115,25 @@ func TestDiscardedPlacesStayDiscarded(t *testing.T) {
 	sync()
 	if there("b") != 5.0 {
 		t.Errorf("the place wasn't carried over to the new copy: %v", there("b"))
+	}
+}
+
+func TestSavingPlacesInOrder(t *testing.T) {
+	t.Parallel()
+	l, err := loadListeners(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 30 {
+		var wg sync.WaitGroup
+		for j := range 3 {
+			l.change("x", func(r *Listener) { r.Days["d"] = float64(i*3 + j) })
+			wg.Go(func() { l.save() })
+		}
+		wg.Wait()
+		again, err := loadListeners(l.dir)
+		if err != nil || again.by["x"].Days["d"] != float64(i*3+2) {
+			t.Fatalf("round %d: %v, %v", i, again.by["x"], err)
+		}
 	}
 }
