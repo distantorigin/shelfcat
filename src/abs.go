@@ -444,16 +444,17 @@ const maxFiles = 20000 // the longest podcasts have thousands
 // have to be flattened, and on a friend's because they can't trust us.
 func cleanFiles(in []BookFile) []BookFile {
 	var out []BookFile
-	seen := map[string]bool{}
+	seen, tried := map[string]bool{}, map[string]int{}
 	for _, f := range in {
 		ext := strings.ToLower(strings.TrimPrefix(path.Ext(f.Name), "."))
 		if !slices.Contains(fileTypes, ext) || f.Size < 0 || f.Size > 1<<40 || f.ID == "" || len(f.ID) > 200 || len(out) == maxFiles {
 			continue
 		}
 		base := cleanName(strings.TrimSuffix(f.Name, path.Ext(f.Name)))
-		name := base
-		for i := 2; seen[strings.ToLower(name+"."+ext)]; i++ {
+		name, first := base, strings.ToLower(base+"."+ext)
+		for i := max(2, tried[first]); seen[strings.ToLower(name+"."+ext)]; i++ {
 			name = fmt.Sprintf("%s (%d)", base, i)
+			tried[first] = i // all up to here are taken
 		}
 		f.Name = name + "." + ext
 		seen[strings.ToLower(f.Name)] = true

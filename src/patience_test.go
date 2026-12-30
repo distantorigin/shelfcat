@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,25 @@ func TestRepliesAreCutShort(t *testing.T) {
 	var d Details
 	if err := me.askJSON(t.Context(), "evil", bookPath+"x", &d); err != nil || len(d.Files) != maxFiles || len(d.Episodes) != maxFiles {
 		t.Errorf("%d files, %d episodes, %v", len(d.Files), len(d.Episodes), err)
+	}
+}
+
+func TestManyFilesOfOneName(t *testing.T) {
+	t.Parallel()
+	var in []BookFile
+	for i := range maxFiles {
+		in = append(in, BookFile{ID: fmt.Sprint(i), Name: []string{"a.mp3", "A (3).mp3", "b.mp3"}[i%3], Size: 1})
+	}
+	began := time.Now()
+	out := cleanFiles(in)
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("took %v", took)
+	}
+	// Apps know files by these names, so they have to stay as they are.
+	for i, want := range []string{"a.mp3", "A (3).mp3", "b.mp3", "a (2).mp3", "A (3) (2).mp3", "b (2).mp3", "a (4).mp3"} {
+		if out[i].Name != want {
+			t.Errorf("file %d is %q, not %q", i, out[i].Name, want)
+		}
 	}
 }
 
