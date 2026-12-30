@@ -207,8 +207,20 @@ type progressUpdate struct {
 	IsFinished                *bool
 	HideFromContinueListening *bool
 	EbookLocation             any
-	LastUpdate                int64
-	StartedAt, FinishedAt     int64
+	LastUpdate                millis
+	StartedAt, FinishedAt     millis
+}
+
+// millis is a time in Unix milliseconds. The iPhone app sends fractions.
+type millis int64
+
+func (m *millis) UnmarshalJSON(b []byte) error {
+	var f float64
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	*m = millis(max(0, min(f, 1e15)))
+	return nil
 }
 
 const (
@@ -221,7 +233,7 @@ const finishedWithin = 10 // seconds from the end
 // apply follows the same rules as Audiobookshelf.
 func (p *Progress) apply(u progressUpdate, now int64) {
 	if p.Started == 0 {
-		p.Started = cmp.Or(u.StartedAt, now)
+		p.Started = cmp.Or(int64(u.StartedAt), now)
 	}
 	if u.Duration != nil && *u.Duration > 0 {
 		p.Duration = clampSeconds(*u.Duration)
@@ -229,7 +241,7 @@ func (p *Progress) apply(u progressUpdate, now int64) {
 	before := p.Current
 	switch {
 	case u.IsFinished != nil && *u.IsFinished && !p.Finished:
-		p.Finished, p.Ended = true, cmp.Or(u.FinishedAt, now)
+		p.Finished, p.Ended = true, cmp.Or(int64(u.FinishedAt), now)
 		if u.CurrentTime != nil {
 			p.Current = clampSeconds(*u.CurrentTime)
 		}
@@ -265,8 +277,8 @@ func (p *Progress) apply(u progressUpdate, now int64) {
 		p.Part = max(0, min(*u.Progress, 1))
 	}
 	p.Updated = now
-	if u.LastUpdate > 0 && u.LastUpdate < now {
-		p.Updated = u.LastUpdate
+	if last := int64(u.LastUpdate); last > 0 && last < now {
+		p.Updated = last
 	}
 }
 

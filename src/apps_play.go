@@ -179,7 +179,7 @@ type offlineSession struct {
 	DisplayTitle, MediaPlayer    string
 	StartTime, CurrentTime       float64
 	TimeListening, Duration      float64
-	StartedAt, UpdatedAt         int64
+	StartedAt, UpdatedAt         millis
 }
 
 func (a *appServer) offlineSession(w http.ResponseWriter, r *http.Request, l *Login) {
@@ -221,13 +221,13 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 	if it == nil || s.ID == "" {
 		return obj{"id": s.ID, "success": false, "error": "Media item not found"}
 	}
-	at := time.UnixMilli(s.UpdatedAt)
+	at := time.UnixMilli(int64(s.UpdatedAt))
 	if s.UpdatedAt <= 0 || at.After(time.Now()) {
 		at = time.Now()
 	}
 	newer := !had || old.Updated <= at.UnixMilli()
 	if newer {
-		u := progressUpdate{CurrentTime: &s.CurrentTime, Duration: &s.Duration, LastUpdate: at.UnixMilli(), StartedAt: s.StartedAt}
+		u := progressUpdate{CurrentTime: &s.CurrentTime, Duration: &s.Duration, LastUpdate: millis(at.UnixMilli()), StartedAt: s.StartedAt}
 		title := ""
 		if s.EpisodeID != "" {
 			title = shorten(s.DisplayTitle, 500)
@@ -245,7 +245,7 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 			rec.Offline = append(rec.Offline, heard{ID: shorten(s.ID, 100), Seconds: total})
 			rec.Offline = rec.Offline[max(0, len(rec.Offline)-500):]
 		}
-		sat := sitting{ID: shorten(s.ID, 100), Episode: s.EpisodeID, Duration: clampSeconds(s.Duration), From: clampSeconds(s.StartTime), To: clampSeconds(s.CurrentTime), Started: s.StartedAt}
+		sat := sitting{ID: shorten(s.ID, 100), Episode: s.EpisodeID, Duration: clampSeconds(s.Duration), From: clampSeconds(s.StartTime), To: clampSeconds(s.CurrentTime), Started: int64(s.StartedAt)}
 		if s.EpisodeID != "" {
 			sat.EpTitle = shorten(s.DisplayTitle, 500)
 		}

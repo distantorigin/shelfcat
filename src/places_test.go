@@ -42,7 +42,7 @@ func TestPlaceRules(t *testing.T) {
 	}
 
 	// Times that apps send are used, but not ones in the future.
-	for sent, want := range map[int64]int64{0: 1000, 400: 400, 5000: 1000} {
+	for sent, want := range map[millis]int64{0: 1000, 400: 400, 5000: 1000} {
 		var p Progress
 		p.apply(progressUpdate{CurrentTime: ptr(1.0), LastUpdate: sent, StartedAt: 300}, 1000)
 		if p.Updated != want || p.Started != 300 {
