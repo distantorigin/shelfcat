@@ -36,7 +36,7 @@ Stop it with `go run ./src --dir ./tmp-shelfcat stop`, then delete the folder. I
 | `docs/` | Guides for things people only look up when they need them. README.md links to them, and the downloads include them. The page links to a heading in `install.md`, so keep its name |
 | `build/` | The build command. `release.go` makes the downloads. It isn't part of Shelfcat |
 | `packaging/` | The Windows installer script, Mac app, Linux install script and service, icons, and the Dockerfile for the ready-made image, which copies in finished programs |
-| `compose.yaml` | The Docker example, which is also a download. It uses the ready-made image |
+| `compose.yaml` | The Docker example. `docs/install.md` links to the one on `main`. It uses the ready-made image |
 | `Dockerfile` | Builds an image from source |
 | `CHANGELOG.md` | What's new in each version, for the people who use Shelfcat |
 

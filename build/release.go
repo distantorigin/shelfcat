@@ -148,9 +148,7 @@ func release() {
 			plain("icon.png", read("packaging/linux/icon.png")),
 			plain("shelfcat.service", read("packaging/linux/shelfcat.service")),
 		}, docs("linux", startLinux+startAll)...)),
-		"compose.yaml",
 	}
-	check(os.WriteFile("dist/compose.yaml", read("compose.yaml"), 0o644))
 	check(os.WriteFile("dist/notes.md", whatsNew(string(read("CHANGELOG.md")), version), 0o644))
 	// For .github/workflows/release.yml to make the Docker image from. Docker
 	// calls the processors by the same names as Go.
@@ -177,7 +175,7 @@ func release() {
 func read(name string) []byte {
 	b, err := os.ReadFile(name)
 	check(err)
-	if ext := filepath.Ext(name); slices.Contains([]string{"", ".sh", ".md", ".yaml", ".plist", ".txt", ".service"}, ext) {
+	if ext := filepath.Ext(name); slices.Contains([]string{"", ".sh", ".md", ".plist", ".txt", ".service"}, ext) {
 		b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
 	}
 	return b

@@ -7,7 +7,7 @@ You need one copy of Shelfcat, even if you listen on several devices. Install it
 
 ## Get the files
 
-Download the file for your system from the [latest release](https://github.com/distantorigin/shelfcat/releases/latest).
+Download the file for your system from the [latest release](https://github.com/distantorigin/shelfcat/releases/latest). For Docker, [follow these steps](#use-docker) instead.
 
 | System | File |
 | --- | --- |
@@ -15,7 +15,6 @@ Download the file for your system from the [latest release](https://github.com/d
 | Windows, without installing | `shelfcat-windows.zip` |
 | Mac | `shelfcat-mac.zip` |
 | Linux | `shelfcat-linux.zip` |
-| Docker | `compose.yaml`. It [gets everything else itself](#use-docker) |
 
 Your computer may warn you about Shelfcat, because it isn't signed by a registered company. The steps below say how to continue.
 
@@ -74,7 +73,7 @@ You need Docker with Compose.
    ```sh
    mkdir shelfcat
    cd shelfcat
-   curl -LO https://github.com/distantorigin/shelfcat/releases/latest/download/compose.yaml
+   curl -LO https://raw.githubusercontent.com/distantorigin/shelfcat/main/compose.yaml
    ```
 
 2. If you need to, change `compose.yaml` to suit your server. Then start Shelfcat:

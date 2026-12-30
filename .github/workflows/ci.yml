@@ -54,8 +54,8 @@ jobs:
       - run: go run ./build release
       - run: cd dist && sha256sum --check SHA256SUMS.txt && test -f shelfcat-windows-setup.exe
       - run: docker build --tag ghcr.io/distantorigin/shelfcat dist/image
-      - run: docker compose --file dist/compose.yaml up --pull never --detach --wait
-      - run: docker compose --file dist/compose.yaml exec -T shelfcat shelfcat version
+      - run: docker compose up --pull never --detach --wait
+      - run: docker compose exec -T shelfcat shelfcat version
       - uses: actions/upload-artifact@v7
         with:
           name: dist
