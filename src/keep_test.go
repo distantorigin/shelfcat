@@ -21,6 +21,7 @@ func TestKeepLiked(t *testing.T) {
 		fakeBook{"a", "Emma", "Ann Lee", "", oneFile([]byte("emma")), 0},
 		fakeBook{"b", "Dracula", "Ann Lee", "", oneFile([]byte("dracula")), 0},
 		fakeBook{"c", "Offline", "Ann Lee", "", oneFile([]byte("offline")), 0},
+		fakeBook{"d", "Persuasion", "Ann Lee", "", oneFile([]byte("persuasion")), 0},
 		fakeBook{"p", "Show", "Host", "", map[string][]byte{"First.mp3": []byte("x")}, 1}))
 	pair(t, ann, me, "ann", "me")
 	p := newPhone(t, me, "Tris")
@@ -104,6 +105,31 @@ func TestKeepLiked(t *testing.T) {
 	eventually(t, "it to finish", 10*time.Second, func() bool { return len(me.state().Queue) == 0 })
 	onPage("Emma", "1900") // someone else
 	added(4, "Emma")
+
+	// BookPlayer only says what place someone has got to.
+	began := time.Now().Add(-3 * time.Hour)
+	at := func(place float64, after time.Duration) {
+		t.Helper()
+		if c := p.status("PATCH", "/api/me/progress/"+ids["Persuasion"], obj{"currentTime": place, "progress": 0.1, "lastUpdate": began.Add(after).UnixMilli()}); c != 200 {
+			t.Fatalf("moving to %v: %d", place, c)
+		}
+	}
+	at(5000, 0) // where they start doesn't say how long they've listened
+	at(6700, time.Hour)
+	at(9000, time.Hour+time.Minute) // skipped ahead
+	at(1000, time.Hour+2*time.Minute)
+	none("after 29 minutes and 20 seconds")
+	s := p.json("POST", "/api/items/"+ids["Persuasion"]+"/play", obj{})
+	p.status("POST", fmt.Sprintf("/api/session/%s/sync", s["id"]), obj{"currentTime": 1010, "timeListened": 10})
+	p.status("PATCH", "/api/me/progress/"+ids["Persuasion"], obj{"currentTime": 1500})
+	none("after another app counted it already")
+	me.places.with(me.state().Apps.byName("Tris").ID, func(r *Listener) {
+		if got := r.Books[ids["Persuasion"]].Seconds; got != 1700+60+10 {
+			t.Errorf("counted %v seconds", got)
+		}
+	})
+	hear("Persuasion", 30)
+	added(5, "Persuasion")
 
 	want(t, "never", choose("0"), "Saved.", `<option value="0" selected>`)
 }

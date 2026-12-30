@@ -295,6 +295,20 @@ func (r *Listener) listened(it *item, seconds float64, at time.Time) {
 	r.Books[it.ID] = heard{ID: it.ID, Title: it.Title, Author: it.Author, Seconds: h.Seconds + seconds, Kept: h.Kept}
 }
 
+// moved adds to someone's statistics when an app only says what place they've
+// got to, as BookPlayer does. Skipping ahead counts as no more than the time
+// that went by.
+func (r *Listener) moved(it *item, old Progress) {
+	now := r.Progress[progressKey(old.Item, old.Episode)]
+	if now == nil || slices.ContainsFunc(r.Sessions, func(s *sitting) bool {
+		return s.Item == old.Item && s.Episode == old.Episode && s.Updated >= old.Updated
+	}) {
+		return // the app said how long they listened, too
+	}
+	passed := float64(now.Updated-old.Updated) / 1000
+	r.listened(it, min(now.Current-old.Current, passed), time.UnixMilli(now.Updated))
+}
+
 // sat adds to someone's statistics, and to the sitting that now has this ID.
 func (r *Listener) sat(it *item, now sitting, seconds float64, at time.Time) {
 	r.listened(it, seconds, at)

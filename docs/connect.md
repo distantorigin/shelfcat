@@ -81,7 +81,7 @@ To disconnect from a friend later, select **Remove** next to their name. That cu
 
 You can follow added books under **Transfers**, which updates by itself. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
 
-To add books without having to ask, go to **Settings** and select the **Audiobookshelf** tab. Under **Automatically add to library after a user listens for**, choose a time. The time is counted for each person and book, and adds up over several days. It works on the page and in apps. Shelfcat only does this once for each person, so a book you delete later doesn't come back. Podcasts aren't included, because adding one copies every episode.
+To add books without having to ask, go to **Settings** and select the **Audiobookshelf** tab. Under **Automatically add to library after a user listens for**, choose a time. The time is counted for each person and book, and adds up over several days. It works on the page and in apps, whether you stream or play a downloaded copy. Shelfcat only does this once for each person, so a book you delete later doesn't come back. Podcasts aren't included, because adding one copies every episode.
 
 If you have several book or podcast libraries, use **Add books to** and **Add podcasts to** on the same tab to choose where added ones go.
 

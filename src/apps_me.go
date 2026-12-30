@@ -257,6 +257,10 @@ func (a *appServer) setProgress(r *http.Request, l *Login, u progressUpdate) err
 		title = e.Title
 	}
 	p := a.progress(l, it, u.EpisodeID, title, u, time.Now())
+	if had && u.CurrentTime != nil && u.IsFinished == nil {
+		a.n.places.change(l.ID, func(rec *Listener) { rec.moved(it, old) })
+		a.n.keepLiked(l.ID, it)
+	}
 	a.tell(l.ID, "user_item_progress_updated", obj{"id": p["id"], "data": p})
 	return nil
 }
