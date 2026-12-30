@@ -117,6 +117,13 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.form("/signout", s.signOut)
 	s.form("/account", s.changeLogin)
 	s.form("/tailscale", s.changeTailnet)
+	// Reloading the address of a form that had a problem doesn't send it again.
+	for form, page := range map[string]string{
+		"/invite": "/friends", "/join": "/friends", "/remove": "/friends", "/add": "/transfers", "/download": "/", "/listened": "/", "/signout": "/", "/stop": "/",
+		"/privacy": "/settings?tab=privacy", "/tailscale": "/settings?tab=tailscale", "/keep": "/settings?tab=server", "/startup": "/settings", "/updates": "/settings", "/account": "/settings",
+	} {
+		s.mux.Handle("GET "+form, http.RedirectHandler(page, http.StatusSeeOther))
+	}
 	s.form("/stop", func(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "stopped", page{Title: "Stopped"})
 		s.stop()

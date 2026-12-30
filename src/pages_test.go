@@ -388,6 +388,9 @@ func TestEveryButtonNeedsToken(t *testing.T) {
 	}
 	before := mustRead(t, n.dir, "state.json")
 	for _, path := range forms {
+		if b := s.get(t, path); !strings.Contains(b, "</html>") {
+			t.Errorf("typing the address of %s shows %q", path, b)
+		}
 		for _, token := range []string{"", "wrong"} {
 			req, _ := http.NewRequest("POST", s.url()+path[1:], strings.NewReader(url.Values{"token": {token}, "on": {"1"}, "off": {"1"}, "do": {"off"}, "name": {"x"}}.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
