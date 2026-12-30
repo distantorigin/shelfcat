@@ -15,7 +15,12 @@
 {{with index $listened .ID}}<p>Listened: {{.}}</p>{{end}}
 <form method="post" action="/apps" class="row"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="id" value="{{.ID}}">
 <button name="do" value="reset" aria-label="Make a new password for {{.Name}}">New password</button>
-<button name="do" value="remove" aria-label="Remove {{.Name}} and their saved places">Remove, with saved places</button></form></li>
+<button type="button" popovertarget="remove-{{.ID}}" aria-label="Remove {{.Name}} and their saved places">Remove, with saved places</button>
+<dialog popover id="remove-{{.ID}}" aria-labelledby="ask-{{.ID}}" aria-describedby="what-{{.ID}}">
+<h2 id="ask-{{.ID}}">Remove {{.Name}}?</h2>
+<p id="what-{{.ID}}">This also deletes their saved places, bookmarks and listening history. You can't get those back.</p>
+<div class="row"><button type="button" popovertarget="remove-{{.ID}}" popovertargetaction="hide" autofocus>Cancel</button><button name="do" value="remove">Remove {{.Name}}</button></div>
+</dialog></form></li>
 {{end}}</ul>{{else}}<p>Nobody can log in yet.</p>{{end}}
 <form method="post" action="/apps"><input type="hidden" name="token" value="{{$token}}">
 <label for="lname">Name for a new login</label>
