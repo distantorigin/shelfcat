@@ -124,6 +124,12 @@ func (a *app) run(args []string) error {
 			return nil
 		}
 		_, err := a.call("stop", apiRequest{})
+		for range 50 { // so that it can be started again straight away
+			if err != nil || !a.findRunning() {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 		return err
 	}
 	if cmd == "reset-login" {
@@ -150,8 +156,8 @@ func (a *app) run(args []string) error {
 		}
 		s, stop, err := startWeb(n, a.addr)
 		if err == nil {
+			defer stop() // last, as that's what the stop command waits for
 			defer n.Close()
-			defer stop()
 			a.ctl = control{s.addr, s.token}
 			started, quit = true, s.quit
 		} else if n.Close(); !a.findRunning() { // or it was opened twice in a row

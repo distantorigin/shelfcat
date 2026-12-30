@@ -126,7 +126,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	if n.state().Tailnet {
 		go s.tail.start()
 	}
-	return s, func() { srv.Close(); s.tail.stop(true) }, nil
+	return s, func() { s.tail.stop(true); srv.Close() }, nil
 }
 
 func inContainer() bool {
