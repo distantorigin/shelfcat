@@ -72,6 +72,9 @@ Section "Shelfcat (required)"
   File "${FROM}\LICENSE.txt"
   File "${FROM}\Third-party licenses.txt"
 
+  ; The next section puts this back, unless it was turned off just now.
+  DeleteRegValue HKCU "${RUN}" "Shelfcat"
+
   !insertmacro Shortcut "$SMPROGRAMS\Shelfcat.lnk" ""
   !insertmacro Shortcut "$SMPROGRAMS\Forgot Shelfcat password.lnk" "reset-login"
 
