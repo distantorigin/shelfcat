@@ -507,6 +507,38 @@ func TestReadingKeepsPlace(t *testing.T) {
 	}
 }
 
+// Audiobookshelf takes a place, but its answer is lost.
+func TestDiscardAfterLostAnswer(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t, newDir(t, testRelay(t)))
+	abs := newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0})
+	abs.user = "tris"
+	share(t, n, abs)
+	p := newPhone(t, n, "Tris")
+	place := "/api/me/progress/" + p.item("book")
+	p.status("PATCH", place, obj{"currentTime": 20, "duration": 600})
+	if err := n.syncPlaces(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.status("PATCH", place, obj{"currentTime": 40})
+	v := p.json("GET", place, nil)
+	abs.mu.Lock()
+	abs.places["b"]["currentTime"], abs.places["b"]["lastUpdate"] = 40.0, v["lastUpdate"]
+	abs.mu.Unlock()
+	if err := n.syncPlaces(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	abs.mu.Lock()
+	delete(abs.places, "b")
+	abs.mu.Unlock()
+	if err := n.syncPlaces(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if c := p.status("GET", place, nil); c != 404 {
+		t.Errorf("the place discarded there is still here: %d", c)
+	}
+}
+
 func TestOldEbookPlace(t *testing.T) {
 	t.Parallel()
 	for _, finished := range []bool{false, true} {

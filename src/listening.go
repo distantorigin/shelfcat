@@ -672,6 +672,11 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			case here != nil && here.SyncedAs == b.ID && here.Updated == here.Synced && here.There != there.LastUpdate:
 				here.There = there.LastUpdate // from before we kept this
 				n.places.dirty = true
+			case here != nil && here.Updated != here.Synced && (here.SyncedAs == b.ID || here.SyncedAs == "") &&
+				here.Updated == there.LastUpdate && here.Current == there.CurrentTime && here.Finished == there.IsFinished:
+				// It took the place, but we never heard.
+				here.Synced, here.SyncedAs, here.There = here.Updated, b.ID, there.LastUpdate
+				n.places.dirty = true
 			}
 		}
 	})
