@@ -68,6 +68,8 @@ type resumer struct {
 	fails int                // in a row, without receiving anything
 	link  *directLink        // to whoever has it, if there is or will be one
 	near  bool               // whether body comes through it
+	last  time.Time          // when something last arrived
+	idle  bool               // nobody read from body for a while
 
 	failed bool // gave up, for a reason on the friend's side
 }
@@ -81,6 +83,7 @@ func (r *resumer) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	r.idle = r.idle || !r.last.IsZero() && time.Since(r.last) > pausedFor/2
 	for {
 		if r.at == r.f.Size {
 			return 0, io.EOF
@@ -103,7 +106,7 @@ func (r *resumer) Read(p []byte) (int, error) {
 			r.stall.Stop() // whoever is reading may take their time
 			if got > 0 {
 				r.at += int64(got)
-				r.fails = 0
+				r.fails, r.last = 0, time.Now()
 				if r.near {
 					r.link.touch()
 				}
@@ -116,6 +119,10 @@ func (r *resumer) Read(p []byte) (int, error) {
 		r.Close()
 		if r.ctx.Err() != nil {
 			return 0, r.ctx.Err()
+		}
+		if r.near && r.idle {
+			r.idle = false // they only stopped waiting for us (see stream)
+			continue
 		}
 		if r.near {
 			r.link.fail()
@@ -141,7 +148,7 @@ func (r *resumer) connect() error {
 		want, byteRange = http.StatusPartialContent, fmt.Sprintf("bytes=%d-", r.at)
 	}
 	var res *http.Response
-	r.link, r.near = r.s.n.directTo(r.s.name+"/"+r.s.id), false
+	r.link, r.near, r.idle = r.s.n.directTo(r.s.name+"/"+r.s.id), false, false
 	if r.link != nil && r.link.ready.Load() != nil {
 		var err error
 		if res, err = r.link.open(ctx, r.f.ID, byteRange); err == nil {

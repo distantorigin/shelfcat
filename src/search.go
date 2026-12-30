@@ -340,18 +340,24 @@ func (n *Node) sendFile(w http.ResponseWriter, r *http.Request, name, id, file s
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(res.StatusCode)
-	if err := stream(w, res.Body); err != nil {
+	if err := stream(w, res.Body, pausedFor); err != nil {
 		panic(http.ErrAbortHandler) // so the friend can tell it was cut short
 	}
 }
 
-// stream copies src to w, without holding on to data that trickles in.
-func stream(w http.ResponseWriter, src io.Reader) error {
+const pausedFor = 2 * time.Minute
+
+// stream copies src to w, without holding on to data that trickles in. It gives
+// up if nobody takes the data for as long as patience, as when a player is paused. The other
+// side asks for the rest when it needs it.
+func stream(w http.ResponseWriter, src io.Reader, patience time.Duration) error {
 	buf := make([]byte, 128<<10)
 	flush := http.NewResponseController(w)
+	defer flush.SetWriteDeadline(time.Time{})
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
+			flush.SetWriteDeadline(time.Now().Add(patience))
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				return werr
 			}

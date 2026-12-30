@@ -98,6 +98,18 @@ func TestDirect(t *testing.T) {
 		t.Error("didn't change over")
 	}
 
+	// Someone who paused for long carries on with the same connection.
+	r = begin()
+	if !r.near {
+		t.Fatal("didn't begin directly")
+	}
+	r.last = time.Now().Add(-pausedFor)
+	r.stop() // as when the other side gives up
+	read(r, data[1000:])
+	if !r.near || r.link.ctx.Err() != nil {
+		t.Error("pausing ended the direct connection")
+	}
+
 	// Nothing goes through the friends in between any more.
 	var release []func()
 	for range cap(ann.relayed) {
