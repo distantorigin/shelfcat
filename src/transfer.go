@@ -497,7 +497,7 @@ func (n *Node) run(t *Transfer) {
 // attempt copies the book once, from whoever has it.
 func (n *Node) attempt(t *Transfer) error {
 	t.done.Store(0)
-	src, err := n.open(t.ctx, t.Book, t.Sources)
+	src, err := n.open(t.ctx, t.Book, n.withinReach(t.Sources))
 	if err != nil {
 		// Someone else may have it, or the same friend under a new handle.
 		if src, err = n.open(t.ctx, t.Book, n.findAgain(t.ctx, t.Book)); err != nil {
@@ -527,6 +527,17 @@ func (n *Node) forgetFiles(ref string) {
 	if err := insist(func() error { return os.RemoveAll(filepath.Join(n.incoming(), ref)) }); err != nil {
 		n.logf("deleting files of a transfer: %v", err)
 	}
+}
+
+// withinReach leaves out friends who are offline. Trying them takes a while, and
+// books that are waiting for them would hold up all the others.
+func (n *Node) withinReach(sources []string) []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(sources), func(s string) bool {
+		name, _, _ := strings.Cut(s, "/")
+		return !isOwn(s) && !n.online[name]
+	})
 }
 
 func (n *Node) findAgain(ctx context.Context, b Book) []string {

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -113,6 +114,44 @@ func TestSlowListIsWaitedForOnce(t *testing.T) {
 	if took := time.Since(began); took > 4*time.Second {
 		t.Errorf("the second look took %v", took)
 	}
+}
+
+// Books that wait for a friend who is offline don't hold up the others.
+func TestWaitingBooksStepAside(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	bea, err := startNode(newDir(t, reg), quiet, nodeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := newFakeABS(t)
+	share(t, me, mine)
+	share(t, ann, newFakeABS(t, fakeBook{"x", "Here", "", "", oneFile([]byte("x")), 0}))
+	pair(t, ann, me, "ann", "me")
+	pair(t, bea, me, "bea", "me")
+	src := sourcesOf(t, me, "here")
+	bea.Close()
+	me.setOnline("bea", false)
+	var wg sync.WaitGroup
+	for i := range 12 {
+		for range 4 { // several presses at once count as one
+			wg.Go(func() {
+				if err := me.StartTransfer(Book{Title: fmt.Sprint("Gone ", i)}, []string{"bea/x"}); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+	wg.Wait()
+	if n := len(me.Transfers()); n != 12 {
+		t.Errorf("%d transfers", n)
+	}
+	if err := me.StartTransfer(Book{Title: "Here"}, src); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the book that's available", 10*time.Second, func() bool { return len(mine.uploaded()) == 1 })
 }
 
 // Someone who has just started doesn't know yet what they can pass along, so
