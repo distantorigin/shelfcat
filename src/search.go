@@ -49,8 +49,9 @@ func (n *Node) friendRoutes() *http.ServeMux {
 	mux.HandleFunc("GET "+helloPath, func(w http.ResponseWriter, r *http.Request) {
 		if a := r.Header.Get(addrHeader); a != "" {
 			go n.moved(friendOf(r), tailcat.Addr(a))
+			// Without an address, they're only checking that the tunnel works.
+			n.heardOnward(friendOf(r), r.Header)
 		}
-		n.heardOnward(friendOf(r), r.Header)
 		n.sayOnward(w.Header())
 		w.WriteHeader(http.StatusNoContent)
 	})

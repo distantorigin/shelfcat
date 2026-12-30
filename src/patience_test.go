@@ -11,6 +11,36 @@ import (
 // These are about friends and libraries that are slow, that have only just
 // started, or that send far too much.
 
+// Checking that a tunnel still works mustn't look like a change of settings.
+func TestCheckDoesNotForgetSettings(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	hub, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	pair(t, hub, ann, "hub", "ann")
+	if err := ann.SetReach(Reach{SeeWide: true, ClosedStacks: true}); err != nil {
+		t.Fatal(err)
+	}
+	knows := func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		k := hub.st.Friends[0].Theirs
+		return hub.nearOnly[k] && hub.closed[k]
+	}
+	eventually(t, "hub to hear", 20*time.Second, knows)
+	s, err := ann.remote("hub").session(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.heard.Store(time.Now().Add(-time.Minute).UnixNano())
+	if !s.alive() {
+		t.Fatal("hub didn't answer")
+	}
+	if !knows() {
+		t.Error("hub forgot that ann doesn't share further, and that she has closed stacks")
+	}
+}
+
 // ---- Things that look alike ----
 
 // Someone who pauses for long gives up their place in the queue.
