@@ -46,7 +46,7 @@ section + section { margin-top: 2.5rem }
 <li><a href="/">Search</a></li><li><a href="/transfers">Transfers</a></li><li><a href="/friends">Friends</a></li><li><a href="/apps">Apps</a></li><li><a href="/settings">Settings</a></li>
 </ul></nav>{{end}}
 <main>
-{{with .Error}}<p class="bad" role="alert">{{.}}</p>{{end}}
+{{with .Error}}<p class="bad" role="alert" id="problem">{{.}}</p>{{end}}
 {{with .Notice}}<p class="note" role="status">{{.}}</p>{{end}}
 {{end}}
 

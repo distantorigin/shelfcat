@@ -14,7 +14,7 @@
 {{define "login"}}{{template "top" .}}{{with .Data}}
 <h1>Sign in to Shelfcat</h1>
 <form method="post" action="/login"><input type="hidden" name="next" value="{{.Next}}">
-<label for="uname">Username</label><input id="uname" name="name" required autocomplete="username" value="{{.Name}}" autofocus>
+<label for="uname">Username</label><input id="uname" name="name" required autocomplete="username" value="{{.Name}}" autofocus{{if $.Error}} aria-describedby="problem"{{end}}>
 <label for="pw">Password</label><input id="pw" name="password" type="password" required autocomplete="current-password">
 <div class="row"><button>Sign in</button></div></form>
 <p>Forgot it? On the computer running Shelfcat, run <strong>shelfcat reset-login</strong>, then reload this page to choose a new one. If you used the Windows installer, open <strong>Forgot Shelfcat password</strong> from the Start menu instead.</p>
