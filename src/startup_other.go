@@ -43,7 +43,7 @@ func startsAtLogin() bool {
 	return err == nil
 }
 
-func setStartAtLogin(on bool, dir string) error {
+func setStartAtLogin(on bool, options []string) error {
 	name, err := startupFile()
 	if err != nil {
 		return err
@@ -58,19 +58,20 @@ func setStartAtLogin(on bool, dir string) error {
 	if err != nil {
 		return err
 	}
-	if strings.ContainsAny(exe+dir, "\"\\`$%\n") {
+	command := append([]string{exe}, options...)
+	if strings.ContainsAny(strings.Join(command, ""), "\"\\`$%\n") {
 		return errors.New("the folder name can't be used")
 	}
-	text := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=Shelfcat\nExec=\"%s\" \"--dir=%s\" up\n", exe, dir)
+	text := "[Desktop Entry]\nType=Application\nName=Shelfcat\nExec=\"" + strings.Join(command, `" "`) + "\" up\n"
 	if runtime.GOOS == "darwin" {
 		text = fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>shelfcat</string>
-<key>ProgramArguments</key><array><string>%s</string><string>--dir=%s</string><string>up</string></array>
+<key>ProgramArguments</key><array><string>%s</string><string>up</string></array>
 <key>RunAtLoad</key><true/>
 </dict></plist>
-`, html.EscapeString(exe), html.EscapeString(dir))
+`, strings.ReplaceAll(html.EscapeString(strings.Join(command, "\n")), "\n", "</string><string>"))
 	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err

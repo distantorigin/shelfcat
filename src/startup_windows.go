@@ -35,7 +35,7 @@ func startsAtLogin() bool {
 	return err == nil
 }
 
-func setStartAtLogin(on bool, dir string) error {
+func setStartAtLogin(on bool, options []string) error {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
 	if err != nil {
 		return err
@@ -51,9 +51,12 @@ func setStartAtLogin(on bool, dir string) error {
 	if err != nil {
 		return err
 	}
-	if strings.Contains(exe+dir, `"`) {
+	command := `conhost.exe --headless "` + exe + `"` // runs it without a window
+	for _, o := range options {
+		command += ` "` + o + `"`
+	}
+	if strings.Contains(exe+strings.Join(options, ""), `"`) {
 		return errors.New("the folder name can't be used")
 	}
-	// conhost --headless runs it without a window.
-	return k.SetStringValue(runName, `conhost.exe --headless "`+exe+`" "--dir=`+dir+`" up`)
+	return k.SetStringValue(runName, command+" up")
 }

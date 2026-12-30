@@ -72,7 +72,7 @@ func main() {
 	if *verbose {
 		logf = log.Printf
 	}
-	a := &app{dir: *dir, apps: *apps, addr: net.JoinHostPort(*listen, strconv.Itoa(*port)), dialog: *dialog, logf: logf}
+	a := &app{dir: *dir, options: startOptions(*dir, *port, *listen, *apps), apps: *apps, addr: net.JoinHostPort(*listen, strconv.Itoa(*port)), dialog: *dialog, logf: logf}
 	if err := a.run(fs.Args()); err != nil {
 		if errors.Is(err, errUsage) {
 			fs.Usage()
@@ -85,6 +85,21 @@ func main() {
 	}
 }
 
+// startOptions are what someone chose, for starting at login.
+func startOptions(dir string, port int, listen, apps string) []string {
+	o := []string{"--dir=" + dir}
+	if port != 13390 {
+		o = append(o, fmt.Sprintf("--port=%d", port))
+	}
+	if listen != "127.0.0.1" {
+		o = append(o, "--listen="+listen)
+	}
+	if apps != fmt.Sprintf(":%d", appsPort) {
+		o = append(o, "--apps="+apps)
+	}
+	return o
+}
+
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "shelfcat:", err)
 	os.Exit(1)
@@ -95,6 +110,7 @@ var errUsage = errors.New("usage")
 type app struct {
 	dir, addr string
 	apps      string
+	options   []string
 	dialog    bool // opened from a shortcut or icon
 	logf      func(string, ...any)
 	ctl       control
@@ -159,7 +175,7 @@ func (a *app) run(args []string) error {
 			defer stop() // last, as that's what the stop command waits for
 			defer n.Close()
 			a.ctl = control{s.addr, s.token}
-			started, quit = true, s.quit
+			started, quit, s.options = true, s.quit, a.options
 		} else if n.Close(); !a.findRunning() { // or it was opened twice in a row
 			return fmt.Errorf("starting the page (try another --port): %w", err)
 		}

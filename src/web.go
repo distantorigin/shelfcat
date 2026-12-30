@@ -68,6 +68,7 @@ type web struct {
 	// that people reach over the network.
 	container bool // in Docker, or something like it
 	service   bool
+	options   []string // to start with at login
 }
 
 // startWeb starts the local web server and advertises it to other commands.
@@ -77,7 +78,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 		return nil, nil, err
 	}
 	s := &web{n: n, addr: reachable(ln.Addr()), token: rand.Text(), setupToken: rand.Text(), tries: make(chan struct{}, 2),
-		mux: http.NewServeMux(), quit: make(chan struct{}, 1), service: os.Getenv("SHELFCAT_SERVICE") != "", container: inContainer()}
+		options: []string{"--dir=" + n.dir}, mux: http.NewServeMux(), quit: make(chan struct{}, 1), service: os.Getenv("SHELFCAT_SERVICE") != "", container: inContainer()}
 	s.tail = &tailnet{s: s}
 	s.newPageToken()
 	if err := writeJSON(n.dir, "control.json", control{s.addr, s.token}); err != nil {
@@ -531,7 +532,7 @@ func (s *web) saveSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *web) saveStartup(w http.ResponseWriter, r *http.Request) {
 	on := r.PostFormValue("on") != ""
-	if err := setStartAtLogin(on, s.n.dir); err != nil {
+	if err := setStartAtLogin(on, s.options); err != nil {
 		s.applied(w, r, "", fmt.Errorf("Couldn't change that: %w", err))
 		return
 	}
