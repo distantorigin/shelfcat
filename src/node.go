@@ -61,6 +61,7 @@ type Node struct {
 	paired   map[key.NodePublic]pairedInvite // recently used invites, by their key
 	joining  joining
 	limiters map[key.NodePublic]chan struct{} // requests in progress, by friend
+	passing  map[key.NodePublic]chan struct{} // the same, but only downloads we pass along
 
 	transfers []*Transfer // newest first
 
@@ -104,6 +105,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 		closed:   map[key.NodePublic]bool{},
 		paired:   map[key.NodePublic]pairedInvite{},
 		limiters: map[key.NodePublic]chan struct{}{},
+		passing:  map[key.NodePublic]chan struct{}{},
 		recheck:  make(chan struct{}, 1),
 		slots:    make(chan struct{}, 2),
 		relayed:  make(chan struct{}, 12),
@@ -537,6 +539,7 @@ func (n *Node) Remove(name string) error {
 	delete(n.remotes, name)
 	delete(n.online, name)
 	delete(n.limiters, gone)
+	delete(n.passing, gone)
 	delete(n.nearOnly, gone)
 	delete(n.closed, gone)
 	delete(n.contacts, gone)

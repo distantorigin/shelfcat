@@ -134,14 +134,31 @@ func (n *Node) serveTunnel(w http.ResponseWriter, r *http.Request) {
 
 // limit keeps one friend from taking up all our attention.
 func (n *Node) limit(ctx context.Context, k key.NodePublic) (done func(), ok bool) {
+	return acquire(ctx, n.limiter(n.limiters, k, 16), 5*time.Second)
+}
+
+func (n *Node) limiter(m map[key.NodePublic]chan struct{}, k key.NodePublic, size int) chan struct{} {
 	n.mu.Lock()
-	sem := n.limiters[k]
-	if sem == nil {
-		sem = make(chan struct{}, 16)
-		n.limiters[k] = sem
+	defer n.mu.Unlock()
+	if m[k] == nil {
+		m[k] = make(chan struct{}, size)
 	}
-	n.mu.Unlock()
-	return acquire(ctx, sem, 5*time.Second)
+	return m[k]
+}
+
+// relay takes one of the few places for downloads that we pass along, and
+// leaves some for our other friends.
+func (n *Node) relay(ctx context.Context, k key.NodePublic) (done func(), ok bool) {
+	one, ok := acquire(ctx, n.limiter(n.passing, k, 8), 10*time.Second)
+	if !ok {
+		return nil, false
+	}
+	all, ok := acquire(ctx, n.relayed, 10*time.Second)
+	if !ok {
+		one()
+		return nil, false
+	}
+	return func() { all(); one() }, true
 }
 
 func acquire(ctx context.Context, sem chan struct{}, wait time.Duration) (release func(), ok bool) {
@@ -311,7 +328,7 @@ func (n *Node) serveFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if via != nil {
-		done, ok := acquire(r.Context(), n.relayed, 10*time.Second)
+		done, ok := n.relay(r.Context(), friendOf(r).Theirs)
 		if !ok {
 			http.Error(w, "busy", http.StatusServiceUnavailable)
 			return

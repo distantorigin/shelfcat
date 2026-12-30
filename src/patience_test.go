@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"tailscale.com/types/key"
 )
 
 // These are about friends and libraries that are slow, that have only just
@@ -229,6 +231,32 @@ func testForgottenBook(t *testing.T, ebook bool) {
 	me.catalog.mu.Unlock()
 	if c := p.status("POST", "/api/items/"+id+"/play", obj{}); c != 200 {
 		t.Errorf("playing it after ann forgot it: %d", c)
+	}
+}
+
+func TestOneFriendLeavesPlaces(t *testing.T) {
+	t.Parallel()
+	n := &Node{passing: map[key.NodePublic]chan struct{}{}, relayed: make(chan struct{}, 12)}
+	ann, bea := key.NewNode().Public(), key.NewNode().Public()
+	quick, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	taken := []func(){}
+	for range 12 {
+		if done, ok := n.relay(quick, ann); ok {
+			taken = append(taken, done)
+		}
+	}
+	if len(taken) != 8 {
+		t.Errorf("one friend took %d places", len(taken))
+	}
+	if _, ok := n.relay(t.Context(), bea); !ok {
+		t.Error("nothing was left for someone else")
+	}
+	for _, done := range taken {
+		done()
+	}
+	if len(n.relayed) != 1 {
+		t.Errorf("%d places are still taken", len(n.relayed))
 	}
 }
 
