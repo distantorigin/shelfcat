@@ -522,7 +522,7 @@ func TestTracksStayInOrder(t *testing.T) {
 		}
 		files = append(files, BookFile{ID: "x", Name: "cover.jpg"})
 		var got []string
-		for _, f := range numbered(uploadNames(files)) {
+		for _, f := range numbered(uploadNames(files), "") {
 			got = append(got, f.Name)
 		}
 		if want := append(tc.want, "cover.jpg"); !slices.Equal(got, want) {
@@ -533,14 +533,15 @@ func TestTracksStayInOrder(t *testing.T) {
 	for _, tc := range []struct{ title, one, two, want string }{
 		{"1", "Zed.mp3", "Alpha.mp3", "1 - 001 - Zed.mp3"},
 		{"1", "02.mp3", "10.mp3", "1 - 001 - 02.mp3"},
-		{"1984", "1984 01.mp3", "1984 02.mp3", "1984 01.mp3"},
+		{"1984", "1984 01.mp3", "1984 02.mp3", "1984 - 001 - 1984 01.mp3"},
+		{"Book 2", "Book 2 1.mp3", "Book 2 2.mp3", "001 - Book 2 1.mp3"},
 		{"Emma", "Emma 01.mp3", "Emma 02.mp3", "Emma 01.mp3"},
 	} {
-		if got := numbered([]BookFile{{Name: tc.one, Track: 1}, {Name: tc.two, Track: 2}}, tc.title, ""); got[0].Name != tc.want {
+		if got := numbered([]BookFile{{Name: tc.one, Track: 1}, {Name: tc.two, Track: 2}}, tc.title); got[0].Name != tc.want {
 			t.Errorf("%s in %s became %s", tc.one, tc.title, got[0].Name)
 		}
 	}
-	for i, f := range numbered(uploadNames(cleanFiles([]BookFile{{ID: "1", Name: "01" + long, Track: 1}, {ID: "2", Name: "02" + long, Track: 2}}))) {
+	for i, f := range numbered(uploadNames(cleanFiles([]BookFile{{ID: "1", Name: "01" + long, Track: 1}, {ID: "2", Name: "02" + long, Track: 2}})), "") {
 		if !strings.HasPrefix(f.Name, fmt.Sprintf("%03d - ", i+1)) {
 			t.Errorf("a long name became %q", f.Name)
 		}

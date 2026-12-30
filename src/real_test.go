@@ -396,7 +396,7 @@ func TestRealUploads(t *testing.T) {
 	}
 	t.Parallel()
 	src := t.TempDir()
-	for _, name := range []string{"1.mp3", "Zed.mp3", "Alpha.mp3", "Ep 1.mp3", "Ep 2.mp3"} {
+	for _, name := range []string{"1.mp3", "Zed.mp3", "Alpha.mp3", "Ep 1.mp3", "Ep 2.mp3", "Book 2 1.mp3", "Book 2 2.mp3", "Book 2 10.mp3"} {
 		makeAudio(t, filepath.Join(src, name), "Tag Title", "Tag Author")
 	}
 	a := startRealABS(t, func(string, string) {})
@@ -488,6 +488,14 @@ func TestRealUploads(t *testing.T) {
 		if _, v := a.call(a.admin, "GET", "/api/items/"+id+"?expanded=1", nil); count(at(v, "media", "tracks")) != 2 || !strings.Contains(fmt.Sprint(at(v, "media", "tracks", 0)), "Zed") {
 			t.Errorf("playing order of %s: %v", title, at(v, "media", "tracks"))
 		}
+	}
+
+	if err := add(Book{Title: "Book 2", Author: "Bo", Series: "Set"}, "Book 2 1.mp3", "Book 2 2.mp3", "Book 2 10.mp3"); err != nil {
+		t.Fatal(err)
+	}
+	id = find("the one in a series", func(b Book) bool { return b.Title == "Book 2" }).ID
+	if _, v := a.call(a.admin, "GET", "/api/items/"+id+"?expanded=1", nil); count(at(v, "media", "tracks")) != 3 || !strings.Contains(fmt.Sprint(at(v, "media", "tracks", 1)), "Book 2 2.mp3") {
+		t.Errorf("playing order in a series: %v", at(v, "media", "tracks"))
 	}
 
 	pod := Book{Title: "The Friend's Pod", Author: "Host", Podcast: true, Episodes: 1}

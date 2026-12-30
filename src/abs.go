@@ -839,7 +839,7 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 	}
 	all := uploadNames(files)
 	if !b.Podcast { // the names of episodes say which ones we have
-		all = numbered(all, folderName(b.Title, 120), folderName(b.Author, 120), folderName(seriesName(b.Series), 120))
+		all = numbered(all, folderName(b.Title, 120))
 	}
 	files = all
 	sentTo, wasSent := in.sentTo()
@@ -1002,8 +1002,9 @@ var firstNumber = regexp.MustCompile(`\d{1,4}`)
 // numbered puts track numbers in front of the names of a book's audio files, if
 // they wouldn't be played in the right order without. Audiobookshelf goes by the
 // first number in a name if the tags don't help, and cleanName may have cut it off.
-// It first removes each of folders, which the book is in, from the name once.
-func numbered(files []BookFile, folders ...string) []BookFile {
+// It may remove the title from the name first, but not if that looks like the
+// number of a book in a series.
+func numbered(files []BookFile, title string) []BookFile {
 	files = slices.Clone(files)
 	var tracks []*BookFile
 	for i := range files {
@@ -1012,24 +1013,24 @@ func numbered(files []BookFile, folders ...string) []BookFile {
 		}
 	}
 	slices.SortStableFunc(tracks, func(a, b *BookFile) int { return a.Track - b.Track })
-	last, sorted := -1, true
-	for _, f := range tracks {
-		name := strings.TrimSuffix(f.Name, path.Ext(f.Name))
-		for _, s := range folders {
-			name = strings.Replace(name, s, "", 1)
+	sorted := func(remove string) bool {
+		last := -1
+		for _, f := range tracks {
+			name := strings.Replace(strings.TrimSuffix(f.Name, path.Ext(f.Name)), remove, "", 1)
+			n, err := strconv.Atoi(firstNumber.FindString(name))
+			if err != nil || n <= last {
+				return false
+			}
+			last = n
 		}
-		n, err := strconv.Atoi(firstNumber.FindString(name))
-		sorted = sorted && err == nil && n > last
-		last = n
+		return true
 	}
-	if len(tracks) > 1 && !sorted {
+	if len(tracks) > 1 && !(sorted("") && sorted(title)) {
 		// If the book is called 1, it should remove that from here, and not from
 		// the track number.
 		first := ""
-		for _, s := range folders {
-			if _, err := strconv.Atoi(s); err == nil && len(s) <= 4 {
-				first += s + " - "
-			}
+		if _, err := strconv.Atoi(title); err == nil && len(title) <= 4 {
+			first = title + " - "
 		}
 		for i, f := range tracks {
 			f.Name = fmt.Sprintf("%s%03d - %s", first, i+1, f.Name)

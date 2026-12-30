@@ -818,7 +818,7 @@ func (s *web) download(w http.ResponseWriter, r *http.Request) {
 	}
 	attach(cleanName(r.PostFormValue("title")) + ".zip")
 	zw := zip.NewWriter(w)
-	for _, f := range numbered(src.files) {
+	for _, f := range numbered(src.files, "") {
 		// Stored, not compressed: audio doesn't shrink.
 		part, err := zw.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Store})
 		if err == nil {
