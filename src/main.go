@@ -141,7 +141,7 @@ func (a *app) run(args []string) error {
 			// Read by the networking code when it opens its sockets.
 			envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 		}
-		n, err := startNode(a.dir, a.logf, nodeOptions{appsAddr: a.apps})
+		n, err := startNode(a.dir, a.logf, nodeOptions{appsAddr: a.apps, updates: releasesURL})
 		if err != nil {
 			return err
 		}

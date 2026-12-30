@@ -1,4 +1,4 @@
-{{define "settings"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
+{{define "settings"}}{{template "top" .}}{{$token := .Token}}{{$update := .Update}}{{with .Data}}
 <h1>Settings</h1>
 <nav id="tabs" aria-label="Settings" data-tab="{{.Tab}}"><ul>
 <li><a href="#general">General</a></li><li><a href="#server">Audiobookshelf</a></li><li><a href="#privacy">Privacy</a></li><li><a href="#tailscale">Tailscale</a></li>
@@ -19,6 +19,10 @@
 <form method="post" action="/stop"><input type="hidden" name="token" value="{{$token}}"><div class="row"><button>Stop Shelfcat now</button></div></form>
 {{end}}<h2>About</h2>
 <p>Shelfcat {{version}}</p>
+{{template "update" $update}}<form method="post" action="/updates" data-auto><input type="hidden" name="token" value="{{$token}}">
+<div class="check"><input type="checkbox" id="updates" name="updates" value="1" aria-describedby="updateshelp"{{if .Updates}} checked{{end}}><label for="updates">Tell me about new versions</label></div>
+<p id="updateshelp">Checks GitHub once a day. GitHub can see your IP address, but nothing about your books or friends.</p>
+<noscript><div class="row"><button>Save</button></div></noscript></form>
 </section>
 
 <section id="server">

@@ -49,8 +49,9 @@ type Node struct {
 
 	mu       sync.Mutex
 	st       *State
-	remotes  map[string]*remote               // by friend name, created on first use
-	conns    map[*peerConn]struct{}           // open connections from friends
+	remotes  map[string]*remote     // by friend name, created on first use
+	conns    map[*peerConn]struct{} // open connections from friends
+	updates  updates
 	contacts map[key.NodePublic]*contact      // by friend
 	online   map[string]bool                  // by friend name, as of the last check
 	arrived  chan struct{}                    // closed and replaced when a friend comes online
@@ -78,6 +79,8 @@ type nodeOptions struct {
 	// fallback replaces a relay that is gone. If nil, the nearest is used.
 	fallback *tailcfg.DERPRegion
 	appsAddr string
+	// updates is where to ask about new versions. If empty, we don't.
+	updates string
 }
 
 func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
@@ -99,6 +102,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 		recheck:  make(chan struct{}, 1),
 		slots:    make(chan struct{}, 2),
 		relayed:  make(chan struct{}, 12),
+		updates:  updates{url: opt.updates, now: make(chan struct{}, 1)},
 	}
 	raw := st.Key.Raw32()
 	mac := hmac.New(sha256.New, raw[:])
@@ -158,6 +162,9 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 	go n.http.Serve(&peerListener{ln, n, n.srv})
 	go n.watchFriends(n.ctx)
 	go n.keepPlaces(n.ctx)
+	if opt.updates != "" {
+		go n.watchUpdates(n.ctx)
+	}
 	if st.Apps.On {
 		n.appsErr = n.apps.apply(true, n.appsAddr)
 	}

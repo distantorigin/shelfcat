@@ -1,4 +1,4 @@
-{{define "home"}}{{template "top" .}}{{$token := .Token}}{{with .Data}}
+{{define "home"}}{{template "top" .}}{{template "update" .Update}}{{$token := .Token}}{{with .Data}}
 <h1>Search everyone's books</h1>
 <form action="/" role="search">
 <label for="q">Title, author, narrator or series</label>

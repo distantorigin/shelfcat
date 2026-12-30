@@ -23,6 +23,7 @@ Removing a friend cuts them off immediately, including downloads in progress.
 - **What you play:** When you play a friend's book, their computer can see which parts of which files you fetch.
 - **Who has a book:** Search results don't say, but someone determined could work it out.
 - **Friends in common:** All your friends see the same Shelfcat address for you. Two of them comparing notes could tell that they both know you.
+- **GitHub:** When it starts, and once a day, Shelfcat asks GitHub whether there's a new version. GitHub can see your IP address, but nothing about your books or friends. To turn this off, go to **Settings**, and on the **General** tab, clear **Tell me about new versions**.
 - **Tailscale:** If you connect Shelfcat to it, Tailscale knows about that machine, like any other of yours. It can't read your traffic, and Shelfcat doesn't send it logs.
 
 ## Protect your keys

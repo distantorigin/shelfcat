@@ -54,3 +54,7 @@ section + section { margin-top: 2.5rem }
 </body>
 </html>
 {{end}}
+
+{{/* Given a newer version, or "" if there isn't one. */}}
+{{define "update"}}{{with .}}<p class="note">Shelfcat {{.}} is available. <a href="{{project}}/releases/tag/v{{.}}">What's new</a> · <a href="{{project}}/blob/main/docs/install.md#update-shelfcat">How to update</a></p>
+{{end}}{{end}}

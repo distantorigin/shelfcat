@@ -152,6 +152,8 @@ Run `docker compose` commands in the folder that has `compose.yaml`.
 
 ## Update Shelfcat
 
+When there's a new version, Shelfcat's **Search** and **Settings** pages say so. It checks GitHub when it starts and once a day. To turn that off, go to **Settings**, and on the **General** tab, clear **Tell me about new versions**.
+
 Shelfcat doesn't update itself. Updating keeps your friends and settings. Apart from Docker, start by [downloading the new version](#get-the-files).
 
 | Installed on | How to update |

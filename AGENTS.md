@@ -64,6 +64,7 @@ In `src/`:
 | `web.go`, `pages/transfers.js`, `pages/settings.js` | The page, and the API the command line uses. One script keeps the transfers page up to date without moving focus. The other turns the settings into tabs, and saves forms marked `data-auto` when something in them changes (`applied` answers it). The tests don't run the scripts, so try changes to them in a browser |
 | `play.go`, `pages/play.js` | Playing books on the page. The script saves the place in the browser and goes on to the next file. It shares `apps_items.go`'s way of sending files. The tests don't run the script, so try changes to it in a browser |
 | `version.txt`, `version.go` | The version number. To change it, edit only `version.txt`: the program, the downloads, the Windows installer and the Mac app all get it from there |
+| `updates.go` | Asking GitHub about new versions |
 | `state.go` | Saved state, invite codes, checking names and addresses |
 | `tailnet.go` | Joining someone's Tailscale network as a machine, so their devices can reach the page and apps server from anywhere |
 | `startup_windows.go`, `startup_other.go` | Starting at login |
@@ -113,6 +114,7 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 - **Direct connections need both ends to agree,** as they show each other's IP address. `Direct` is off by default, and `State.direct` also checks `HideIP`. Don't start a connection, or answer an introduction, without checking it.
 - **Never give a stranger our usual address or key.** Friends all know it, so it would say who we are. Guests get a server with a new identity, and links use a new key.
 - **Check the relay in a stranger's address** (`checkRelay`). It could otherwise make us connect to devices on the user's network.
+- **Only contact GitHub for new versions,** when starting, once a day, and an hour after a failure, and never if `NoUpdates` is set. Don't send it anything about the user, including which version they have. Shelfcat must not download or install updates by itself.
 - **Keep error details to ourselves.** Friends get general messages; details go to `logf`.
 
 ### Keys and logins
@@ -172,9 +174,9 @@ If a difference is meant to be there, add it to `meantToDiffer` with the reason.
 
 ## Release a version
 
-Only do this when the user asks. It's public straight away.
+Only do this when the user asks. It's public straight away, and running copies tell people about it within a day.
 
-1. Change `src/version.txt`. Use only numbers, such as `0.2` or `0.2.1`.
+1. Change `src/version.txt`. Use only numbers, such as `0.2` or `0.2.1`, because Shelfcat ignores other versions.
 2. Add a section for it to `CHANGELOG.md`, in the words of the people who use Shelfcat. `go run ./build release` stops if there isn't one.
 3. Commit, push, and wait for CI to pass.
 4. Push a tag that matches: `git tag v0.2`, then `git push origin v0.2`.

@@ -108,6 +108,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.mux.HandleFunc("GET /apps", func(w http.ResponseWriter, r *http.Request) { s.appsPage(w, r, "", "", nil) })
 	s.form("/apps", s.changeApps)
 	s.form("/startup", s.saveStartup)
+	s.form("/updates", s.saveUpdates)
 	s.mux.HandleFunc("GET /setup", s.setupPage)
 	s.mux.HandleFunc("POST /setup", s.setup)
 	s.mux.HandleFunc("GET /login", s.loginPage)
@@ -251,12 +252,14 @@ type page struct {
 	Token  string // filled in by render, except before there's a login
 	Notice string // something that worked
 	Error  string // something that didn't
+	Update string // a newer version, filled in by render
 	Data   any
 }
 
 func (s *web) render(w http.ResponseWriter, tmpl string, p page) {
 	if !p.Out {
 		p.Token = *s.pageToken.Load()
+		p.Update = s.n.NewVersion()
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := pages.ExecuteTemplate(w, tmpl, p); err != nil {
@@ -425,6 +428,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 		KeepAfter          int // minutes
 		KeepChoices        any
 		Service, Startup   bool
+		Updates            bool
 		Name               string // to sign in with
 		Tail               tailnetStatus
 		AppsPort           int
@@ -434,7 +438,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 	st := s.n.state()
 	d.HasServer, d.HideIP = st.Server != nil, st.HideIP
 	d.SeeWide, d.ShareWide, d.Direct = !st.NearOnly, st.ShareWide, st.Direct
-	d.ClosedStacks = st.ClosedStacks
+	d.ClosedStacks, d.Updates = st.ClosedStacks, !st.NoUpdates
 	d.KeepAfter, d.KeepChoices = st.KeepAfter, keepChoices
 	if st.Page != nil {
 		d.Name = st.Page.Name
@@ -644,6 +648,10 @@ func (s *web) savePrivacy(w http.ResponseWriter, r *http.Request) {
 	s.applied(w, r, notice, nil)
 }
 
+func (s *web) saveUpdates(w http.ResponseWriter, r *http.Request) {
+	s.applied(w, r, "Saved.", s.n.SetUpdates(r.PostFormValue("updates") != ""))
+}
+
 func (s *web) saveKeep(w http.ResponseWriter, r *http.Request) {
 	minutes, err := strconv.Atoi(r.PostFormValue("after"))
 	if err != nil || !slices.ContainsFunc(keepChoices, func(c keepChoice) bool { return c.Minutes == minutes }) {
@@ -803,4 +811,5 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{
 	"length":  lengthText,
 	"query":   url.QueryEscape,
 	"version": func() string { return version },
+	"project": func() string { return projectURL },
 }).ParseFS(pageFiles, "pages/*.html"))
