@@ -216,7 +216,7 @@ func (l *peerListener) Accept() (net.Conn, error) {
 		friend, _ := l.n.lookup(k)
 		l.n.mu.Lock()
 		if friend != nil {
-			pc.up = &l.n.speedsOf(k).up
+			pc.to = l.n.contactOf(k)
 		}
 		l.n.conns[pc] = struct{}{}
 		l.n.mu.Unlock()
@@ -228,12 +228,15 @@ type peerConn struct {
 	net.Conn
 	key key.NodePublic
 	n   *Node
-	up  *meter // of the friend, or nil
+	to  *contact // or nil if they aren't a friend
 }
 
 func (c *peerConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
-	c.up.add(n, time.Now())
+	if c.to != nil && n > 0 {
+		c.to.up.add(n, time.Now())
+		c.to.sent.Add(int64(n))
+	}
 	return n, err
 }
 

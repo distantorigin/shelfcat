@@ -51,7 +51,7 @@ type Node struct {
 	st       *State
 	remotes  map[string]*remote               // by friend name, created on first use
 	conns    map[*peerConn]struct{}           // open connections from friends
-	speeds   map[key.NodePublic]*speeds       // by friend
+	contacts map[key.NodePublic]*contact      // by friend
 	online   map[string]bool                  // by friend name, as of the last check
 	arrived  chan struct{}                    // closed and replaced when a friend comes online
 	nearOnly map[key.NodePublic]bool          // friends who said they don't share with friends of friends
@@ -89,7 +89,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 		remotes:  map[string]*remote{},
 		conns:    map[*peerConn]struct{}{},
 		online:   map[string]bool{},
-		speeds:   map[key.NodePublic]*speeds{},
+		contacts: map[key.NodePublic]*contact{},
 		arrived:  make(chan struct{}),
 		nearOnly: map[key.NodePublic]bool{},
 		paired:   map[key.NodePublic]pairedInvite{},
@@ -108,6 +108,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 	if n.places, err = loadListeners(dir); err != nil {
 		return nil, err
 	}
+	n.loadContacts()
 	n.apps = newAppServer(n)
 	n.appsAddr = cmp.Or(opt.appsAddr, fmt.Sprintf(":%d", appsPort))
 
@@ -214,6 +215,7 @@ func (n *Node) Close() {
 	if err := n.places.save(); err != nil {
 		n.logf("saving places: %v", err)
 	}
+	n.saveContacts()
 	n.lib.Set(nil)
 	n.mu.Lock()
 	remotes := n.remotes
@@ -469,7 +471,7 @@ func (n *Node) Remove(name string) error {
 	delete(n.online, name)
 	delete(n.limiters, gone)
 	delete(n.nearOnly, gone)
-	delete(n.speeds, gone)
+	delete(n.contacts, gone)
 	n.mu.Unlock()
 	if r != nil {
 		r.close()
@@ -540,7 +542,7 @@ func (n *Node) remote(name string) *remote {
 	for _, f := range n.st.Friends {
 		if f.Name == name {
 			r := newRemote(f.Addr, f.Mine, n.logf)
-			r.down = &n.speedsOf(f.Theirs).down
+			r.down = &n.contactOf(f.Theirs).down
 			n.remotes[name] = r
 			return r
 		}
@@ -663,6 +665,13 @@ func (n *Node) setOnline(name string, up bool) {
 		n.arrived = make(chan struct{})
 	}
 	n.online[name] = up
+	if up {
+		for _, f := range n.st.Friends {
+			if f.Name == name {
+				n.contactOf(f.Theirs).seen.Store(time.Now().Unix())
+			}
+		}
+	}
 }
 
 func (n *Node) checkNow() {

@@ -46,7 +46,7 @@ In `src/`:
 | `main.go` | Command line. Starts Shelfcat, or passes the command to the one that's running |
 | `node.go` | `Node`, which ties everything together: startup, pairing, removing friends, who's online |
 | `tunnel.go` | Connections to and from friends, and recovering when one goes dead |
-| `speed.go` | Measuring how fast things go to and from each friend |
+| `contacts.go` | What we remember about each friend: speeds, how much we've sent, and when they were last online |
 | `search.go` | Everything friends can ask for, and searching everyone at once |
 | `onward.go` | Lists of books for friends, and passing them along any number of steps |
 | `direct.go` | Skipping the friends in between: introductions, direct connections, and the server for guests |

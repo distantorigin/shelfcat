@@ -67,9 +67,16 @@ A code works once and expires after a day.
 3. Enter a name for your friend. Only you see it.
 4. Select **Connect**.
 
-The **Friends** page shows who is online and how many books you can get from each friend. **Indirect** ones come through them, from [friends of friends and beyond](#share-with-friends-of-friends). It also shows the latest speeds from each friend (down) and to them (up). Reload the page to update it.
+The **Friends** page lists your friends in a table. Reload the page to update it.
 
-To disconnect from a friend later, select **Remove** next to their name. That cuts them off immediately, including any downloads in progress.
+| Column | What it shows |
+| --- | --- |
+| **Books** | How many you can get from them. **Indirect** ones come through them, from [friends of friends and beyond](#share-with-friends-of-friends) |
+| **Down** and **Up** | The latest speeds from them and to them |
+| **Total sent** | How much you've sent them, including books you passed along |
+| **Last seen** | When they were last online |
+
+To disconnect from a friend later, select **Remove** in their row, then confirm. That cuts them off immediately, including any downloads in progress.
 
 ## Get a book
 

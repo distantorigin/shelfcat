@@ -424,6 +424,7 @@ func (r *Listener) year(year int) obj {
 func (n *Node) keepPlaces(ctx context.Context) {
 	t := time.NewTicker(placesEvery)
 	defer t.Stop()
+	remembered := time.Now() // friends change all the time, so not each time
 	var synced time.Time
 	var lastIdx *index
 	for {
@@ -434,6 +435,10 @@ func (n *Node) keepPlaces(ctx context.Context) {
 		}
 		if err := n.places.save(); err != nil {
 			n.logf("saving places: %v", err)
+		}
+		if time.Since(remembered) > 5*time.Minute {
+			n.saveContacts()
+			remembered = time.Now()
 		}
 		if st := n.state(); st.Server == nil || !st.Apps.On {
 			continue

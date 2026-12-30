@@ -314,17 +314,30 @@ func (s *web) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "home", p)
 }
 
+// friendRow is a friend, or an unused invite, in the table on the page.
+type friendRow struct {
+	apiFriend
+	Books, Down, Up, Sent, Seen string
+}
+
 func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem string) {
-	sharing := map[string]string{}
-	for name, what := range s.n.Sharing(r.Context()) {
-		sharing[name] = what.String()
+	sharing, contacts := s.n.Sharing(r.Context()), s.n.Contacts()
+	var rows []friendRow
+	for _, f := range s.friends() {
+		c := contacts[f.Name]
+		row := friendRow{apiFriend: f, Down: amountText(c.Down) + "/s", Up: amountText(c.Up) + "/s", Sent: amountText(float64(c.Sent)), Seen: agoText(c.Seen, time.Now())}
+		if books, ok := sharing[f.Name]; ok {
+			row.Books = cmp.Or(books.String(), "0 books")
+		}
+		if f.Online {
+			row.Seen = "Now"
+		}
+		rows = append(rows, row)
 	}
 	s.render(w, "friends", page{Title: "Friends", Error: problem, Data: struct {
 		Link    string
-		Friends []apiFriend
-		Sharing map[string]string // by name, if we know
-		Speeds  map[string]string
-	}{link, s.friends(), sharing, s.n.Speeds()}})
+		Friends []friendRow
+	}{link, rows}})
 }
 
 func (s *web) invite(w http.ResponseWriter, r *http.Request) {

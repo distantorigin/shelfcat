@@ -105,7 +105,7 @@ func TestFromFriends(t *testing.T) {
 	}
 
 	// The friends page says how much each of them shares.
-	want(t, "ann", page.get(t, "/friends"), "<p>2 books, 1 podcast</p>")
+	want(t, "ann", page.get(t, "/friends"), "<td>2 books, 1 podcast</td>")
 
 	// The page can leave ours out too.
 	want(t, "the choice", page.get(t, "/"), "Only show books I don't have")
