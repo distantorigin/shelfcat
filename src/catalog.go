@@ -594,6 +594,8 @@ func (n *Node) byAvailability(sources []string) []string {
 }
 
 // openItemFrom gets an item's details from one source.
+var errDistrusted = errors.New("this source failed a moment ago")
+
 func (n *Node) openItemFrom(ctx context.Context, it *item, source string) (*openItem, error) {
 	c := &n.catalog
 	k := it.ID + "/" + source
@@ -602,7 +604,7 @@ func (n *Node) openItemFrom(ctx context.Context, it *item, source string) (*open
 	bad := o != nil && time.Now().Before(o.bad)
 	c.mu.Unlock()
 	if bad {
-		return nil, errors.New("this source failed a moment ago")
+		return nil, errDistrusted
 	}
 	if o != nil && time.Since(o.at) < listLifetime {
 		return o, nil
@@ -632,6 +634,13 @@ func (n *Node) openItemFrom(ctx context.Context, it *item, source string) (*open
 	return o, nil
 }
 
+// retrust makes us ask a source for an item's details again.
+func (c *catalog) retrust(it *item, source string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.details, it.ID+"/"+source)
+}
+
 // distrust makes other sources get a chance after one has failed.
 func (c *catalog) distrust(it *item, source string) {
 	c.mu.Lock()
@@ -656,8 +665,18 @@ func (n *Node) OpenItem(ctx context.Context, it *item) (*openItem, error) {
 // openWhere gets an item's details from the best source that ok accepts.
 func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
 	err := errUnavailable
-	for _, s := range n.byAvailability(it.sources) {
+	sources := n.byAvailability(it.sources)
+	last := len(sources)
+	for i := 0; i < len(sources); i++ {
+		s := sources[i]
+		if i >= last {
+			n.catalog.retrust(it, s)
+		}
 		o, oerr := n.openItemFrom(ctx, it, s)
+		if errors.Is(oerr, errDistrusted) && i < last {
+			sources = append(sources, s) // in case nobody else can be reached
+			continue
+		}
 		switch {
 		case ctx.Err() != nil:
 			return nil, ctx.Err()

@@ -439,3 +439,33 @@ func TestFarAudiobookIsNotOurs(t *testing.T) {
 		t.Errorf("among books we don't have: %+v", r)
 	}
 }
+
+// Someone who failed a moment ago is asked again if nobody else can be.
+func TestFailedSourceIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	book := fakeBook{"b", "Emma", "", "", oneFile([]byte("x")), 0}
+	for _, name := range []string{"ann", "bea"} {
+		f, _ := start(t, newDir(t, reg))
+		share(t, f, newFakeABS(t, book))
+		pair(t, f, me, name, "me")
+	}
+	it := me.View(t.Context()).items[0]
+	if len(it.sources) != 2 {
+		t.Fatal(it.sources)
+	}
+	first, err := me.OpenItem(t.Context(), it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	me.catalog.distrust(it, first.source)
+	second, err := me.OpenItem(t.Context(), it)
+	if err != nil || second.source == first.source {
+		t.Fatalf("not from the other friend: %v", err)
+	}
+	me.catalog.distrust(it, second.source)
+	if _, err := me.OpenItem(t.Context(), it); err != nil {
+		t.Errorf("after both failed: %v", err)
+	}
+}
