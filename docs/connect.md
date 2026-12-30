@@ -102,15 +102,14 @@ Friends can find and download everything that the API key's user can see. To sha
 2. Give that user permission to download.
 3. If you want to add friends' books to your library, give the user permission to upload too.
 4. [Make an API key](#make-an-api-key) for that user.
-5. In Shelfcat, go to **Settings**, paste the new key on the **Audiobookshelf** tab, and select **Connect**.
-6. Select **Connect**, or **Save** if you were already connected. Until you do, Shelfcat keeps using the old key.
+5. In Shelfcat, go to **Settings**, paste the new key on the **Audiobookshelf** tab, and select **Connect**. Until you do, Shelfcat keeps using the old key.
 
 ## Let people search but not browse
 
 By default, friends can see all the books you share. Their apps list them alongside their own. To only let people find your books by searching, turn on closed stacks:
 
 1. In **Settings**, select the **Privacy** tab.
-2. Select **Closed stacks: people can search my books, but not browse them**.
+2. Select **Let people search my books, but not browse them (closed stacks)**.
 
 People can still play and download what they find. Each search shows at most 20 of your books. Someone patient could still work out much of your list by searching many times, and friends may keep a list they already have until their Shelfcat next checks yours.
 
@@ -120,13 +119,13 @@ Books can travel from friend to friend. In **Settings**, on the **Privacy** tab,
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **See books from friends of friends, and beyond** | On | You can find, browse, and play books from your friends' friends, their friends, and so on, if they chose to share that way |
-| **Share my books with friends of friends, and beyond** | Off | Anyone connected to you through friends, however many steps away, can find and download the books you share, even though you never invited them |
+| **See books from people beyond my friends** | On | You can find, browse, and play books from your friends' friends, their friends, and so on, if they chose to share that way |
+| **Share my books with people beyond my friends** | Off | Anyone connected to you through friends, however many steps away, can find and download the books you share, even though you never invited them |
 
 > [!IMPORTANT]
-> You can't see who your books reach. If you'd rather only share with people you invited, leave **Share my books with friends of friends, and beyond** off.
+> You can't see who your books reach. If you'd rather only share with people you invited, leave **Share my books with people beyond my friends** off.
 
-Each friend in between passes books along, so the people at each end don't learn who the other is. While **See books from friends of friends, and beyond** is on, your Shelfcat does this for others too. That uses some of your internet connection, but doesn't share your own books.
+Each friend in between passes books along, so the people at each end don't learn who the other is. While **See books from people beyond my friends** is on, your Shelfcat does this for others too. That uses some of your internet connection, but doesn't share your own books.
 
 - **Distance:** Books travel up to 20 steps. Everyone in between has to be online, with Shelfcat running, for a book to play.
 - **Speed:** A book is only as fast as the slowest connection along the way. If several people have it, Shelfcat uses the nearest one that's online. To skip the friends in between, see [Connect directly](#connect-directly).
@@ -138,7 +137,6 @@ Each friend in between passes books along, so the people at each end don't learn
 Books from far away can come straight from whoever has them, instead of through every friend in between. This is off by default, because you and the other person would see each other's IP addresses. It only happens if you've both turned it on.
 
 1. In **Settings**, on the **Privacy** tab, select **Connect directly to people beyond my friends**.
-2. Make sure that **Hide my IP address from friends** isn't selected.
-3. Select **Save**.
+2. Make sure that **Hide my IP address from friends** isn't selected. While it is, direct connections stay off.
 
 A book starts playing the usual way, and switches over once there's a direct connection. If one can't be made, the book keeps coming through your friends. Before you turn this on, read [what others can see](privacy.md#what-others-can-see).

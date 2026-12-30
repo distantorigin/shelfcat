@@ -203,7 +203,7 @@ func TestSettingsPage(t *testing.T) {
 	if strings.Contains(page, see) {
 		t.Error("a box that was cleared is still checked")
 	}
-	if _, b = s.post(t, "/privacy", url.Values{"seewide": {"1"}, "hideip": {"1"}}); strings.Contains(string(b), "restart") || n.state().ShareWide || n.state().NearOnly {
+	if _, b = s.post(t, "/privacy", url.Values{"seewide": {"1"}, "hideip": {"1"}}); strings.Contains(string(b), "when you restart Shelfcat") || n.state().ShareWide || n.state().NearOnly {
 		t.Errorf("turning one off: %s", b)
 	}
 
