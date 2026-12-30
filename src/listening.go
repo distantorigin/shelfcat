@@ -528,6 +528,7 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		LibraryItemID, EpisodeID string
 		Duration, CurrentTime    float64
 		EbookProgress            float64
+		EbookLocation            any // text or a number, or nothing
 		IsFinished               bool
 		LastUpdate, StartedAt    int64
 		FinishedAt               int64
@@ -587,7 +588,8 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			// book a place at 0, unless it had one.
 			onlyRead := func(c Book) bool {
 				there := theirs[c.ID]
-				return c.hasAudio() && there.EbookProgress > 0 && there.CurrentTime == 0 && there.Duration == 0 && !there.IsFinished &&
+				read := there.EbookProgress > 0 || there.EbookLocation != nil // the first page is 0
+				return c.hasAudio() && read && there.CurrentTime == 0 && there.Duration == 0 && !there.IsFinished &&
 					here != nil && here.SyncedAs != c.ID && (here.Current > 0 || here.Finished)
 			}
 			heard := func(c Book) int64 {

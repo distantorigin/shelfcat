@@ -493,7 +493,7 @@ func TestReadingKeepsPlace(t *testing.T) {
 			sync()
 		}
 		abs.mu.Lock()
-		abs.places["both"] = obj{"libraryItemId": "both", "id": "place-both", "currentTime": 0.0, "duration": 0.0, "ebookProgress": 0.1, "lastUpdate": time.Now().UnixMilli() + 5000}
+		abs.places["both"] = obj{"libraryItemId": "both", "id": "place-both", "currentTime": 0.0, "duration": 0.0, "ebookLocation": 1, "ebookProgress": 0, "lastUpdate": time.Now().UnixMilli() + 5000}
 		abs.mu.Unlock()
 		for range 2 {
 			sync()
