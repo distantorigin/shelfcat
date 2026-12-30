@@ -67,13 +67,13 @@ A code works once and expires after a day.
 3. Enter a name for your friend. Only you see it.
 4. Select **Connect**.
 
-The **Friends** page lists your friends in a table. Reload the page to update it.
+The **Friends** page lists your friends in a table, which keeps itself up to date.
 
 | Column | What it shows |
 | --- | --- |
 | **Books** | How many you can get from them. "Search only" means they have [closed stacks](#let-people-search-but-not-browse), so you don't see how many. **Indirect** ones come through them, from [friends of friends and beyond](#share-with-friends-of-friends) |
-| **Down** and **Up** | The latest speeds from them and to them |
-| **Total sent** | How much you've sent them, including books you passed along |
+| **Down** and **Up** | How fast things are coming from them and going to them right now |
+| **Total down** and **Total up** | How much you've received from them and sent them so far, including books that were passed along |
 | **Last seen** | When they were last online |
 
 To disconnect from a friend later, select **Remove** in their row, then confirm. That cuts them off immediately, including any downloads in progress.

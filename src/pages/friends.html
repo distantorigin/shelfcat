@@ -5,12 +5,14 @@
 <textarea id="made" rows="6" readonly autofocus aria-describedby="madehelp">{{.}}</textarea>
 <p id="madehelp">Ask them to open their own Shelfcat, go to Friends and paste it under &ldquo;Enter a code you were sent&rdquo;.</p>
 </div>{{end}}
-{{if .Friends}}<div class="wide" role="region" aria-labelledby="friends" tabindex="0"><table aria-labelledby="friends">
-<thead><tr><th scope="col">Name</th><th scope="col">Books</th><th scope="col">Down</th><th scope="col">Up</th><th scope="col">Total sent</th><th scope="col">Status</th><th scope="col">Last seen</th><th scope="col">Actions</th></tr></thead>
-<tbody>{{range .Friends}}<tr><th scope="row">{{.Name}}</th>
-{{if .Pending}}<td colspan="6">Invited, hasn't joined yet</td>
+<noscript><div class="row"><a href="/friends">Refresh</a></div></noscript>
+<p id="news" class="unseen" role="status"></p>
+<div id="list">{{if .Friends}}<div class="wide" role="region" aria-labelledby="friends" tabindex="0"><table aria-labelledby="friends">
+<thead><tr><th scope="col">Name</th><th scope="col">Books</th><th scope="col">Down</th><th scope="col">Up</th><th scope="col">Total down</th><th scope="col">Total up</th><th scope="col">Status</th><th scope="col">Last seen</th><th scope="col">Actions</th></tr></thead>
+<tbody>{{range .Friends}}<tr data-name="{{.Name}}"><th scope="row">{{.Name}}</th>
+{{if .Pending}}<td colspan="7">Invited, hasn't joined yet</td>
 <td><form method="post" action="/remove"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="name" value="{{.Name}}"><button aria-label="Cancel invite for {{.Name}}">Cancel invite</button></form></td>
-{{else}}<td>{{.Books}}</td><td>{{.Down}}</td><td>{{.Up}}</td><td>{{.Sent}}</td><td>{{if .Online}}Online{{else}}Offline{{end}}</td><td>{{.Seen}}</td>
+{{else}}<td>{{.Books}}</td><td>{{.Down}}</td><td>{{.Up}}</td><td>{{.Received}}</td><td>{{.Sent}}</td><td>{{if .Online}}Online{{else}}Offline{{end}}</td><td>{{.Seen}}</td>
 <td><button type="button" popovertarget="remove-{{.Name}}" aria-label="Remove {{.Name}}">Remove</button>
 <dialog popover id="remove-{{.Name}}" aria-labelledby="ask-{{.Name}}" aria-describedby="what-{{.Name}}">
 <h2 id="ask-{{.Name}}">Remove {{.Name}}?</h2>
@@ -18,7 +20,7 @@
 <form method="post" action="/remove"><input type="hidden" name="token" value="{{$token}}"><input type="hidden" name="name" value="{{.Name}}">
 <div class="row"><button type="button" popovertarget="remove-{{.Name}}" popovertargetaction="hide" autofocus>Cancel</button><button>Remove {{.Name}}</button></div></form>
 </dialog></td>{{end}}</tr>
-{{end}}</tbody></table></div>{{else}}<p>Nobody yet.</p>{{end}}
+{{end}}</tbody></table></div>{{else}}<p>Nobody yet.</p>{{end}}</div>
 <h2>Invite a friend</h2>
 <form method="post" action="/invite"><input type="hidden" name="token" value="{{$token}}">
 <label for="iname">What you'll call them (only you see this)</label>
@@ -29,4 +31,5 @@
 <label for="link">Invite code</label><input id="link" name="link" required autocomplete="off">
 <label for="jname">What you'll call them (only you see this)</label>
 <div class="row"><input id="jname" name="name" required maxlength="32" autocomplete="off"><button>Connect</button></div></form>
+<script nonce="{{.Nonce}}" src="/friends.js" defer></script>
 {{end}}{{template "bottom"}}{{end}}

@@ -25,7 +25,7 @@ type remote struct {
 	addr tailcat.Addr
 	key  key.NodePrivate
 	logf logger.Logf
-	down *meter // of the friend, or nil
+	from *contact // the friend, or nil if they aren't one
 
 	mu     sync.Mutex // held while checking, so concurrent requests check once
 	sess   *session
@@ -92,7 +92,7 @@ func (r *remote) session(ctx context.Context) (*session, error) {
 	}
 	if r.sess == nil {
 		r.sess = newSession(r.addr, r.key, r.logf)
-		r.sess.down = r.down
+		r.sess.from = r.from
 	}
 	return r.sess, nil
 }
@@ -110,7 +110,7 @@ func (r *remote) close() {
 // session is one run of the tunnel to a peer.
 type session struct {
 	client *tailcat.Client
-	down   *meter
+	from   *contact // or nil if they aren't a friend
 	tr     *http.Transport
 	heard  atomic.Int64 // when the peer last sent us data, in Unix nanoseconds
 	failed atomic.Bool  // a dial failed after the peer had acknowledged us
@@ -185,7 +185,9 @@ func (c *heardConn) Read(p []byte) (int, error) {
 	if n > 0 {
 		now := time.Now()
 		c.s.heard.Store(now.UnixNano())
-		c.s.down.add(n, now)
+		if c.s.from != nil {
+			c.s.from.gotBytes(n, now)
+		}
 	}
 	return n, err
 }
@@ -234,8 +236,7 @@ type peerConn struct {
 func (c *peerConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	if c.to != nil && n > 0 {
-		c.to.up.add(n, time.Now())
-		c.to.sent.Add(int64(n))
+		c.to.sentBytes(n, time.Now())
 	}
 	return n, err
 }

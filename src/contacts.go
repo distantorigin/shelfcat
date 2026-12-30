@@ -15,64 +15,58 @@ import (
 
 // ---- How fast things go to and from each friend ----
 
-// meter works out a speed from what goes by, in one direction. It never sends
-// anything itself, so it knows nothing until there's been something to measure.
+// meter measures how fast things are going by right now, in one direction. It
+// never sends anything itself.
 type meter struct {
-	mu          sync.Mutex
-	start, last time.Time // of the current stretch
-	bytes       int64
-	speed       float64 // bytes a second, in the last stretch worth measuring
+	mu    sync.Mutex
+	marks [meterSpan]struct{ second, bytes int64 }
 }
 
-const (
-	stretch       = 5 * time.Second
-	worthClocking = 256 << 10 // bytes; checking who is online says nothing about speed
-)
+// meterSpan is how many seconds a speed is worked out over, counting the one
+// we're in. Fewer would make it jump about.
+const meterSpan = 3
 
 func (m *meter) add(n int, now time.Time) {
-	if m == nil || n <= 0 {
-		return
-	}
+	second := now.Unix()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	switch {
-	case now.Sub(m.last) > stretch:
-		m.settle()
-		m.start, m.bytes = now, 0
-	case now.Sub(m.start) > stretch:
-		m.settle()
-		m.start, m.bytes = m.last, int64(n)
-	default:
-		m.bytes += int64(n)
+	at := &m.marks[second%meterSpan]
+	if at.second != second {
+		at.second, at.bytes = second, 0
 	}
-	// What starts a stretch isn't counted, as we don't know how long it took.
-	m.last = now
+	at.bytes += int64(n)
 }
 
-// settle works out the speed so far. mu must be held.
-func (m *meter) settle() {
-	if m.bytes >= worthClocking {
-		m.speed = float64(m.bytes) / max(m.last.Sub(m.start), 200*time.Millisecond).Seconds()
-	}
-}
-
-// get returns the latest speed, or 0 if there isn't one.
-func (m *meter) get() float64 {
+// get returns the speed in bytes a second, or 0 if nothing is going by.
+func (m *meter) get(now time.Time) float64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.speed == 0 || m.last.Sub(m.start) > time.Second {
-		m.settle() // or it has only just begun, and the last one says more
+	var bytes int64
+	for _, at := range m.marks {
+		if ago := now.Unix() - at.second; ago >= 0 && ago < meterSpan {
+			bytes += at.bytes
+		}
 	}
-	return m.speed
+	return float64(bytes) / (meterSpan - 1 + float64(now.Nanosecond())/1e9)
 }
 
 // ---- What we remember about each friend ----
 
 // contact is what has gone between us and one friend.
 type contact struct {
-	down, up meter
-	sent     atomic.Int64 // bytes, ever
-	seen     atomic.Int64 // when they were last online, in Unix seconds; 0 if never
+	down, up       meter
+	received, sent atomic.Int64 // bytes, ever
+	seen           atomic.Int64 // when they were last online, in Unix seconds; 0 if never
+}
+
+func (c *contact) gotBytes(n int, now time.Time) {
+	c.down.add(n, now)
+	c.received.Add(int64(n))
+}
+
+func (c *contact) sentBytes(n int, now time.Time) {
+	c.up.add(n, now)
+	c.sent.Add(int64(n))
 }
 
 // contactOf returns the record for a friend's key. n.mu must be held.
@@ -87,20 +81,20 @@ func (n *Node) contactOf(k key.NodePublic) *contact {
 
 // Contact is a contact as shown to people.
 type Contact struct {
-	Down, Up float64 // bytes a second
-	Sent     int64
-	Seen     time.Time // zero if never
-	Closed   bool      // they have closed stacks
+	Down, Up       float64 // bytes a second, right now
+	Received, Sent int64
+	Seen           time.Time // zero if never
+	Closed         bool      // they have closed stacks
 }
 
 // Contacts describes what has gone between us and each friend, by name.
 func (n *Node) Contacts() map[string]Contact {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	out := map[string]Contact{}
+	now, out := time.Now(), map[string]Contact{}
 	for _, f := range n.st.Friends {
 		c := n.contactOf(f.Theirs)
-		v := Contact{Down: c.down.get(), Up: c.up.get(), Sent: c.sent.Load(), Closed: n.closed[f.Theirs]}
+		v := Contact{Down: c.down.get(now), Up: c.up.get(now), Received: c.received.Load(), Sent: c.sent.Load(), Closed: n.closed[f.Theirs]}
 		if at := c.seen.Load(); at > 0 {
 			v.Seen = time.Unix(at, 0)
 		}
@@ -112,7 +106,7 @@ func (n *Node) Contacts() map[string]Contact {
 const contactsFile = "friends.json"
 
 // savedContact is a friend in that file. Speeds aren't worth keeping.
-type savedContact struct{ Sent, Seen int64 }
+type savedContact struct{ Received, Sent, Seen int64 }
 
 // loadContacts reads what was saved. It's only for show, so if that fails, we
 // start again from nothing.
@@ -129,6 +123,7 @@ func (n *Node) loadContacts() {
 	defer n.mu.Unlock()
 	for _, f := range n.st.Friends {
 		c := n.contactOf(f.Theirs)
+		c.received.Store(saved[f.Theirs].Received)
 		c.sent.Store(saved[f.Theirs].Sent)
 		c.seen.Store(saved[f.Theirs].Seen)
 	}
@@ -139,7 +134,7 @@ func (n *Node) saveContacts() {
 	out := map[key.NodePublic]savedContact{}
 	for _, f := range n.st.Friends {
 		c := n.contactOf(f.Theirs)
-		out[f.Theirs] = savedContact{c.sent.Load(), c.seen.Load()}
+		out[f.Theirs] = savedContact{c.received.Load(), c.sent.Load(), c.seen.Load()}
 	}
 	n.mu.Unlock()
 	if err := writeJSON(n.dir, contactsFile, out); err != nil {

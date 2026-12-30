@@ -91,6 +91,7 @@ func startWeb(n *Node, addr string) (*web, func(), error) {
 	s.mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.settingsPage(w, r, "", "") })
 	s.mux.HandleFunc("GET /play/{id}", s.playPage)
 	s.mux.HandleFunc("GET /play.js", script("play.js"))
+	s.mux.HandleFunc("GET /friends.js", script("friends.js"))
 	s.mux.HandleFunc("GET /transfers.js", script("transfers.js"))
 	s.mux.HandleFunc("GET /settings.js", script("settings.js"))
 	s.mux.HandleFunc("GET /play/{id}/cover", s.n.apps.cover)
@@ -320,15 +321,22 @@ func (s *web) home(w http.ResponseWriter, r *http.Request) {
 // friendRow is a friend, or an unused invite, in the table on the page.
 type friendRow struct {
 	apiFriend
-	Books, Down, Up, Sent, Seen string
+	Books, Down, Up, Received, Sent, Seen string
 }
 
 func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem string) {
-	sharing, contacts := s.n.Sharing(r.Context()), s.n.Contacts()
+	ctx := r.Context()
+	if r.URL.Query().Has("live") { // friends.js asks every second, so don't wait for lists of books
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		cancel()
+	}
+	sharing, contacts := s.n.Sharing(ctx), s.n.Contacts()
 	var rows []friendRow
 	for _, f := range s.friends() {
 		c := contacts[f.Name]
-		row := friendRow{apiFriend: f, Down: amountText(c.Down) + "/s", Up: amountText(c.Up) + "/s", Sent: amountText(float64(c.Sent)), Seen: agoText(c.Seen, time.Now())}
+		row := friendRow{apiFriend: f, Down: amountText(c.Down) + "/s", Up: amountText(c.Up) + "/s",
+			Received: amountText(float64(c.Received)), Sent: amountText(float64(c.Sent)), Seen: agoText(c.Seen, time.Now())}
 		books, ok := sharing[f.Name]
 		switch {
 		case c.Closed: // so any that are listed came through them
@@ -344,7 +352,8 @@ func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem 
 	s.render(w, "friends", page{Title: "Friends", Error: problem, Data: struct {
 		Link    string
 		Friends []friendRow
-	}{link, rows}})
+		Nonce   string
+	}{link, rows, allowScript(w)}})
 }
 
 func (s *web) invite(w http.ResponseWriter, r *http.Request) {

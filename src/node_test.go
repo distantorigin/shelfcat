@@ -256,7 +256,7 @@ func TestRemoveCutsOffDownloads(t *testing.T) {
 	if _, err := io.ReadFull(f, make([]byte, 1<<20)); err != nil {
 		t.Fatal(err)
 	}
-	if up, down := a.Contacts()["bob"], b.Contacts()["alice"]; up.Up == 0 || up.Sent < 1<<20 || up.Seen.IsZero() || down.Down == 0 || down.Sent > 1<<20 {
+	if up, down := a.Contacts()["bob"], b.Contacts()["alice"]; up.Up == 0 || up.Sent < 1<<20 || up.Seen.IsZero() || down.Down == 0 || down.Received < 1<<20 || up.Received > 1<<20 || down.Sent > 1<<20 {
 		t.Errorf("alice remembers %+v and bob remembers %+v", up, down)
 	}
 	if err := a.Remove("bob"); err != nil {

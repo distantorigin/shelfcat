@@ -1,55 +1,46 @@
 package main
 
 import (
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"tailscale.com/types/key"
 )
 
 func TestMeter(t *testing.T) {
 	t.Parallel()
-	var s contact
+	var m meter
 	at := time.Unix(1e9, 0)
-	says := func(what, want string) {
+	about := func(what string, want float64) {
 		t.Helper()
-		if got := "Down " + amountText(s.down.get()) + "/s, up " + amountText(s.up.get()) + "/s"; got != want {
-			t.Errorf("%s: got %q, want %q", what, got, want)
+		if got := m.get(at); got < want*.9 || got > want*1.1 {
+			t.Errorf("%s: got %v, want about %v", what, got, want)
 		}
 	}
-	says("at first", "Down 0 KB/s, up 0 KB/s")
-	for range 100 { // checking who's online
-		s.down.add(500, at)
-		at = at.Add(45 * time.Second)
-	}
-	says("small things", "Down 0 KB/s, up 0 KB/s")
-
-	send := func(m *meter, each int, d time.Duration) {
+	send := func(each int, d time.Duration) {
 		for end := at.Add(d); at.Before(end); at = at.Add(100 * time.Millisecond) {
 			m.add(each, at)
 		}
 	}
-	send(&s.down, 200_000, 12*time.Second)
-	if speed := s.down.get(); speed < 1_990_000 || speed > 2_010_000 {
-		t.Errorf("downloading: %v", speed)
+	about("at first", 0)
+	send(200_000, 12*time.Second)
+	about("downloading", 2_000_000)
+	at = at.Add(time.Second)
+	if speed := m.get(at); speed == 0 || speed > 1_500_000 {
+		t.Errorf("a second after stopping: %v", speed)
 	}
-	says("downloading", "Down 1.9 MB/s, up 0 KB/s")
-	send(&s.down, 50_000, 12*time.Second)
-	if speed := s.down.get(); speed < 490_000 || speed > 550_000 {
-		t.Errorf("after slowing down: %v", speed)
-	}
-	send(&s.up, 100_000, 3*time.Second)
-	at = at.Add(time.Minute)
-	s.up.add(500, at) // doesn't replace the last real one
-	if s.down.get() == 0 {
-		t.Error("forgot the last download")
-	}
-	if up := s.up.get(); up < 990_000 || up > 1_100_000 {
-		t.Errorf("a minute later: %v", up)
-	}
-	(*meter)(nil).add(1, at) // connections to people who aren't friends
+	at = at.Add(2 * time.Second)
+	about("after stopping", 0)
+	send(50_000, 5500*time.Millisecond)
+	about("a slower one, partway through a second", 500_000)
+	at = at.Add(-time.Hour)
+	about("after the clock goes back", 0)
 }
 
 func TestContactsInWords(t *testing.T) {
@@ -88,12 +79,13 @@ func TestFriendsTable(t *testing.T) {
 	c := me.contactOf(f.Theirs)
 	me.mu.Unlock()
 	c.sent.Add(5 << 30)
+	c.received.Add(7 << 30)
 	me.Close()
-	want(t, "the file", string(must(os.ReadFile(filepath.Join(dir, contactsFile)))), `"Sent": 53`)
+	want(t, "the file", string(must(os.ReadFile(filepath.Join(dir, contactsFile)))), `"Sent": 53`, `"Received": 75`)
 
 	me, page := start(t, dir)
 	eventually(t, "ann", 40*time.Second, func() bool { return strings.Contains(page.get(t, "/friends"), "<td>Online</td><td>Now</td>") })
-	want(t, "a friend", page.get(t, "/friends"), `<th scope="row">ann</th>`, "<td>5.0 GB</td>", `popovertarget="remove-ann"`, `<dialog popover id="remove-ann"`, "Remove ann?")
+	want(t, "a friend", page.get(t, "/friends"), `<th scope="row">ann</th>`, "<td>7.0 GB</td><td>5.0 GB</td>", `popovertarget="remove-ann"`, `<dialog popover id="remove-ann"`, "Remove ann?")
 	me.mu.Lock()
 	me.contactOf(f.Theirs).seen.Store(time.Now().Add(-3 * time.Hour).Unix())
 	me.online["ann"] = false
@@ -104,6 +96,24 @@ func TestFriendsTable(t *testing.T) {
 	want(t, "an invite", string(b), `<th scope="row">bob</th>`, "hasn't joined yet", "Cancel invite")
 	if strings.Contains(string(b), "remove-bob") {
 		t.Error("it asks before cancelling an invite")
+	}
+
+	// While something is coming in, it says how fast.
+	eventually(t, "a speed", 10*time.Second, func() bool {
+		me.mu.Lock()
+		me.contactOf(f.Theirs).gotBytes(20<<20, time.Now())
+		me.mu.Unlock()
+		return regexp.MustCompile(`<td>\d+\.\d MB/s</td><td>0 KB/s</td>`).MatchString(page.get(t, "/friends?live"))
+	})
+	want(t, "the script tag", page.get(t, "/friends"), `src="/friends.js" defer></script>`)
+	want(t, "the script", page.get(t, "/friends.js"), "fetch('/friends?live'")
+
+	// Earlier versions didn't save what we received.
+	old := must(json.Marshal(map[key.NodePublic]map[string]int64{f.Theirs: {"Sent": 9, "Seen": 1}}))
+	os.WriteFile(filepath.Join(dir, contactsFile), old, 0o600)
+	me.loadContacts()
+	if got := me.Contacts()["ann"]; got.Sent != 9 || got.Received != 0 {
+		t.Errorf("read %+v from an old file", got)
 	}
 
 	// A damaged file is no reason not to start.

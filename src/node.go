@@ -552,7 +552,7 @@ func (n *Node) remote(name string) *remote {
 	for _, f := range n.st.Friends {
 		if f.Name == name {
 			r := newRemote(f.Addr, f.Mine, n.logf)
-			r.down = &n.contactOf(f.Theirs).down
+			r.from = n.contactOf(f.Theirs)
 			n.remotes[name] = r
 			return r
 		}
