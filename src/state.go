@@ -28,17 +28,20 @@ type State struct {
 	// Friends of friends, however far. By default we see what they share, but
 	// don't share ours with them. An earlier setting, saved as Wide, let books
 	// go one step past a friend. That wasn't agreeing to this, so it's ignored.
-	ShareWide bool       `json:"Far,omitempty"`
-	NearOnly  bool       `json:",omitempty"` // don't search them, or pass anything along
-	HideIP    bool       `json:",omitempty"` // only connect through relays
-	Direct    bool       `json:",omitempty"` // connect directly to people beyond our friends, if they agree
-	KeepAfter int        `json:",omitempty"` // minutes someone listens to a book before we add it to our library; 0 means never
-	Tailnet   bool       `json:",omitempty"` // join a Tailscale network as a machine
-	Page      *PageLogin `json:",omitempty"` // who may use our page; nil until chosen
-	Apps      Apps       // for Audiobookshelf apps
-	Friends   []*Friend
-	Invites   []*Invite
-	Queue     []Wanted `json:",omitempty"`
+	ShareWide bool `json:"Far,omitempty"`
+	NearOnly  bool `json:",omitempty"` // don't search them, or pass anything along
+	HideIP    bool `json:",omitempty"` // only connect through relays
+	// As in a library where you ask for a book instead of walking around: we
+	// answer searches, but never list our books.
+	ClosedStacks bool       `json:",omitempty"`
+	Direct       bool       `json:",omitempty"` // connect directly to people beyond our friends, if they agree
+	KeepAfter    int        `json:",omitempty"` // minutes someone listens to a book before we add it to our library; 0 means never
+	Tailnet      bool       `json:",omitempty"` // join a Tailscale network as a machine
+	Page         *PageLogin `json:",omitempty"` // who may use our page; nil until chosen
+	Apps         Apps       // for Audiobookshelf apps
+	Friends      []*Friend
+	Invites      []*Invite
+	Queue        []Wanted `json:",omitempty"`
 }
 
 // Friend is someone we have paired with. Names are chosen locally and are

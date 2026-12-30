@@ -90,6 +90,7 @@ type Contact struct {
 	Down, Up float64 // bytes a second
 	Sent     int64
 	Seen     time.Time // zero if never
+	Closed   bool      // they have closed stacks
 }
 
 // Contacts describes what has gone between us and each friend, by name.
@@ -99,7 +100,7 @@ func (n *Node) Contacts() map[string]Contact {
 	out := map[string]Contact{}
 	for _, f := range n.st.Friends {
 		c := n.contactOf(f.Theirs)
-		v := Contact{Down: c.down.get(), Up: c.up.get(), Sent: c.sent.Load()}
+		v := Contact{Down: c.down.get(), Up: c.up.get(), Sent: c.sent.Load(), Closed: n.closed[f.Theirs]}
 		if at := c.seen.Load(); at > 0 {
 			v.Seen = time.Unix(at, 0)
 		}

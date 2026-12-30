@@ -69,11 +69,22 @@ func (n *Node) friendRoutes() *http.ServeMux {
 // don't say; they do get asked.
 const onwardHeader = "X-Shelfcat-Onward"
 
+// stacksHeader tells friends that we have closed stacks, so that they don't
+// think we have no books.
+const stacksHeader = "X-Shelfcat-Stacks"
+
+// maxClosed is how many of our books a search may find with closed stacks, so
+// that a few short searches don't add up to a list.
+const maxClosed = 20
+
 func (n *Node) sayOnward(h http.Header) {
 	if n.state().ShareWide {
 		h.Set(onwardHeader, "yes")
 	} else {
 		h.Set(onwardHeader, "no")
+	}
+	if n.state().ClosedStacks {
+		h.Set(stacksHeader, "closed")
 	}
 }
 
@@ -85,6 +96,7 @@ func (n *Node) heardOnward(f *Friend, h http.Header) {
 	} else {
 		delete(n.nearOnly, f.Theirs)
 	}
+	n.closed[f.Theirs] = h.Get(stacksHeader) == "closed"
 }
 
 // friendsOnward lists friends who are online and may share with someone
@@ -193,6 +205,9 @@ func (n *Node) serveSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if st.ClosedStacks {
+		own = own[:min(len(own), maxClosed)]
+	}
 	out := []Book{}
 	for _, b := range own {
 		b.ID = n.handles.issue(friend.Theirs, target{id: b.ID, wide: scope == scopeRelay})

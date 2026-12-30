@@ -70,8 +70,8 @@ func madeFrom(lists []onwardList) string {
 	return b.String()
 }
 
-// serveBooks lists all our books, for a friend who browses instead of
-// searching, and with a wide scope, everything we can pass along to them.
+// serveBooks lists all our books, unless we have closed stacks, for a friend
+// who browses instead of searching, and with a wide scope, everything we can pass along to them.
 func (n *Node) serveBooks(w http.ResponseWriter, r *http.Request) {
 	n.replyBooks(w, r, true, r.FormValue("scope") == scopeWide && !n.state().NearOnly)
 }
@@ -88,7 +88,7 @@ func (n *Node) replyBooks(w http.ResponseWriter, r *http.Request, direct, wide b
 	own := target{wide: !direct}
 	var idx *index
 	err := errNoLibrary
-	if direct || n.state().ShareWide {
+	if st := n.state(); !st.ClosedStacks && (direct || st.ShareWide) {
 		_, idx, err = n.lib.index(r.Context())
 	}
 	var lists []onwardList

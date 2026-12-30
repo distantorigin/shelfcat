@@ -55,6 +55,7 @@ type Node struct {
 	online   map[string]bool                  // by friend name, as of the last check
 	arrived  chan struct{}                    // closed and replaced when a friend comes online
 	nearOnly map[key.NodePublic]bool          // friends who said they don't share with friends of friends
+	closed   map[key.NodePublic]bool          // friends whose books can only be searched
 	paired   map[key.NodePublic]pairedInvite  // recently used invites, by their key
 	limiters map[key.NodePublic]chan struct{} // requests in progress, by friend
 
@@ -92,6 +93,7 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 		contacts: map[key.NodePublic]*contact{},
 		arrived:  make(chan struct{}),
 		nearOnly: map[key.NodePublic]bool{},
+		closed:   map[key.NodePublic]bool{},
 		paired:   map[key.NodePublic]pairedInvite{},
 		limiters: map[key.NodePublic]chan struct{}{},
 		recheck:  make(chan struct{}, 1),
@@ -471,6 +473,7 @@ func (n *Node) Remove(name string) error {
 	delete(n.online, name)
 	delete(n.limiters, gone)
 	delete(n.nearOnly, gone)
+	delete(n.closed, gone)
 	delete(n.contacts, gone)
 	n.mu.Unlock()
 	if r != nil {
@@ -482,11 +485,11 @@ func (n *Node) Remove(name string) error {
 // ---- Settings ----
 
 // Reach is who we connect to, and how.
-type Reach struct{ SeeWide, ShareWide, Direct, HideIP bool }
+type Reach struct{ SeeWide, ShareWide, ClosedStacks, Direct, HideIP bool }
 
 func (n *Node) SetReach(r Reach) error {
 	err := n.update(func(st *State) error {
-		st.NearOnly, st.ShareWide, st.Direct, st.HideIP = !r.SeeWide, r.ShareWide, r.Direct, r.HideIP
+		st.NearOnly, st.ShareWide, st.ClosedStacks, st.Direct, st.HideIP = !r.SeeWide, r.ShareWide, r.ClosedStacks, r.Direct, r.HideIP
 		return nil
 	})
 	if err != nil {

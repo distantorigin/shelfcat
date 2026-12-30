@@ -71,7 +71,7 @@ The **Friends** page lists your friends in a table. Reload the page to update it
 
 | Column | What it shows |
 | --- | --- |
-| **Books** | How many you can get from them. **Indirect** ones come through them, from [friends of friends and beyond](#share-with-friends-of-friends) |
+| **Books** | How many you can get from them. "Search only" means they have [closed stacks](#let-people-search-but-not-browse), so you don't see how many. **Indirect** ones come through them, from [friends of friends and beyond](#share-with-friends-of-friends) |
 | **Down** and **Up** | The latest speeds from them and to them |
 | **Total sent** | How much you've sent them, including books you passed along |
 | **Last seen** | When they were last online |
@@ -104,6 +104,15 @@ Friends can find and download everything that the API key's user can see. To sha
 4. [Make an API key](#make-an-api-key) for that user.
 5. In Shelfcat, go to **Settings**, paste the new key on the **Audiobookshelf** tab, and select **Connect**.
 6. Select **Connect**, or **Save** if you were already connected. Until you do, Shelfcat keeps using the old key.
+
+## Let people search but not browse
+
+By default, friends can see all the books you share. Their apps list them alongside their own. To only let people find your books by searching, turn on closed stacks:
+
+1. In **Settings**, select the **Privacy** tab.
+2. Select **Closed stacks: people can search my books, but not browse them**.
+
+People can still play and download what they find. Each search shows at most 20 of your books. Someone patient could still work out much of your list by searching many times, and friends may keep a list they already have until their Shelfcat next checks yours.
 
 ## Share with friends of friends
 

@@ -87,6 +87,7 @@ Friends can make these requests, all under `/.shelfcat/`: `pair`, `hello`, `sear
 - **Section:** one of the libraries that apps see: everything, or only what's from friends.
 - **Place:** how far someone is in a book. The type is `Progress`.
 - **Wide:** to do with friends of friends, and people further away. `ShareWide` lets them find our books, and is off by default. `NearOnly` turns off seeing theirs and passing things along, which are on by default.
+- **Closed stacks:** our books can be searched for, but not listed. The setting is `ClosedStacks`.
 - **Onward:** what a friend lets us pass along, or what we pass along to them. **Steps** are how many friends passed a book along.
 - **Guest:** someone we don't know who may fetch one book from us directly. The one asking has a **link**.
 - **Sitting:** one time that someone listened to something, for statistics.
@@ -103,6 +104,7 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 - **Check IDs against our own index** (`Library.has`) before using them in a request to Audiobookshelf.
 - **Look the friend up on every request,** as `serveTunnel` does, so that removing someone works at once.
 - **Don't reveal who has a book.** Results shown to people don't name the friend, and replies to a friend mix our books with ones passed along.
+- **With `ClosedStacks` on, never list our own books,** in `books` or `shared-books`, and keep the lower limit on what a search finds.
 - **Searches go one step past a friend, never further.** A `scopeRelay` request must not be passed on, must only be answered if `ShareWide` is on, and isn't sent to friends who said it's off (`friendsOnward`).
 - **Lists go up to `maxSteps`, and only with agreement.** Our own books go in `shared-books` only if `ShareWide` is on, and requests for them are checked again every time (`resolve`). Never pass along what's in a friend's `books`, because they may not have agreed to it.
 - **The same books must always give the same list** (`listFor`). Lists go round in circles of friends, and would otherwise never stop changing.

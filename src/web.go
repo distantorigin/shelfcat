@@ -326,7 +326,11 @@ func (s *web) friendsPage(w http.ResponseWriter, r *http.Request, link, problem 
 	for _, f := range s.friends() {
 		c := contacts[f.Name]
 		row := friendRow{apiFriend: f, Down: amountText(c.Down) + "/s", Up: amountText(c.Up) + "/s", Sent: amountText(float64(c.Sent)), Seen: agoText(c.Seen, time.Now())}
-		if books, ok := sharing[f.Name]; ok {
+		books, ok := sharing[f.Name]
+		switch {
+		case c.Closed: // so any that are listed came through them
+			row.Books = strings.TrimSuffix("Search only. "+shared{others: books.others}.String(), ". ")
+		case ok:
 			row.Books = cmp.Or(books.String(), "0 books")
 		}
 		if f.Online {
@@ -416,6 +420,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 		URL                string
 		HasServer, HideIP  bool
 		SeeWide, ShareWide bool // friends of friends
+		ClosedStacks       bool
 		Direct             bool
 		KeepAfter          int // minutes
 		KeepChoices        any
@@ -429,6 +434,7 @@ func (s *web) settingsPage(w http.ResponseWriter, r *http.Request, notice, probl
 	st := s.n.state()
 	d.HasServer, d.HideIP = st.Server != nil, st.HideIP
 	d.SeeWide, d.ShareWide, d.Direct = !st.NearOnly, st.ShareWide, st.Direct
+	d.ClosedStacks = st.ClosedStacks
 	d.KeepAfter, d.KeepChoices = st.KeepAfter, keepChoices
 	if st.Page != nil {
 		d.Name = st.Page.Name
@@ -625,7 +631,7 @@ func (s *web) changeApps(w http.ResponseWriter, r *http.Request) {
 
 func (s *web) savePrivacy(w http.ResponseWriter, r *http.Request) {
 	on := func(name string) bool { return r.PostFormValue(name) != "" }
-	reach := Reach{SeeWide: on("seewide"), ShareWide: on("sharewide"), Direct: on("direct"), HideIP: on("hideip")}
+	reach := Reach{SeeWide: on("seewide"), ShareWide: on("sharewide"), ClosedStacks: on("closedstacks"), Direct: on("direct"), HideIP: on("hideip")}
 	changed := reach.HideIP != s.n.state().HideIP
 	if err := s.n.SetReach(reach); err != nil {
 		s.applied(w, r, "", err)
