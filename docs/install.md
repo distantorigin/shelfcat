@@ -7,7 +7,7 @@ You need one copy of Shelfcat, even if you listen on several devices. Install it
 
 ## Get the files
 
-Download the file for your system from this repository's **Releases** page. If there's no release yet, [build the downloads](../README.md#build-from-source).
+Download the file for your system from the [latest release](https://github.com/distantorigin/shelfcat/releases/latest).
 
 | System | File |
 | --- | --- |
@@ -15,7 +15,7 @@ Download the file for your system from this repository's **Releases** page. If t
 | Windows, without installing | `shelfcat-windows.zip` |
 | Mac | `shelfcat-mac.zip` |
 | Linux | `shelfcat-linux.zip` |
-| Docker | `shelfcat-docker.zip`, or [build from the repository](#use-docker) |
+| Docker | `compose.yaml`. It [gets everything else itself](#use-docker) |
 
 Your computer may warn you about Shelfcat, because it isn't signed by a registered company. The steps below say how to continue.
 
@@ -67,10 +67,17 @@ In these steps, replace `SERVER-ADDRESS` with the server's address on your netwo
 
 ### Use Docker
 
-The repository's [`compose.yaml`](../compose.yaml) is an example that builds Shelfcat from source. Change it to suit your server. You need Docker with Compose.
+You need Docker with Compose.
 
-1. Clone or download this repository on the server.
-2. In the repository's folder, start Shelfcat:
+1. On the server, make a folder for Shelfcat and download the example `compose.yaml` into it:
+
+   ```sh
+   mkdir shelfcat
+   cd shelfcat
+   curl -LO https://github.com/distantorigin/shelfcat/releases/latest/download/compose.yaml
+   ```
+
+2. If you need to, change `compose.yaml` to suit your server. Then start Shelfcat:
 
    ```sh
    docker compose up -d
@@ -81,7 +88,7 @@ The repository's [`compose.yaml`](../compose.yaml) is an example that builds She
 
 Docker starts Shelfcat again when the server restarts. Your friends and settings are in a Docker volume called `shelfcat`.
 
-If you'd rather not build it, download `shelfcat-docker.zip` on the server, or copy it there. Extract it, and start at step 2 in the extracted folder.
+To build Shelfcat yourself instead, clone the repository and follow the note in its `compose.yaml`.
 
 **Next step:** [Connect your Audiobookshelf server and friends](connect.md).
 
@@ -145,14 +152,15 @@ Run `docker compose` commands in the folder that has `compose.yaml`.
 
 ## Update Shelfcat
 
-Updating keeps your friends and settings.
+Shelfcat doesn't update itself. Updating keeps your friends and settings. Apart from Docker, start by [downloading the new version](#get-the-files).
 
 | Installed on | How to update |
 | --- | --- |
 | Windows | Run the new installer |
 | Mac | In **Settings**, on the **General** tab, select **Stop Shelfcat now**. Then replace the app in Applications |
 | Linux desktop | Run the new `./install.sh`, then open Shelfcat again |
-| Docker | Run `git pull`, or replace the files with the new ones. Then run `docker compose up -d --build` |
+| Docker | Run `docker compose pull`, then `docker compose up -d` |
+| Docker, built from source | Run `git pull`, then `docker compose up -d --build` |
 | Linux server | Run the new `./install.sh`, then `systemctl --user restart shelfcat` |
 
 ## Remove Shelfcat

@@ -1,7 +1,7 @@
 package main
 
-// This makes the downloads in dist: an installer for Windows, and a zip for
-// each kind of system. The installer needs NSIS (https://nsis.sourceforge.io).
+// This makes the downloads in dist: an installer for Windows, a zip for each
+// kind of system, and what the Docker image is made from. The installer needs NSIS (https://nsis.sourceforge.io).
 
 import (
 	"archive/zip"
@@ -65,29 +65,6 @@ Next, on Shelfcat's page:
 - Search: find a book, then add it to your library or download it.
 
 If the page doesn't open, go to http://localhost:13390 in your browser.
-README.md and the docs folder have everything else.
-`
-	startDocker = `You need Docker with Compose, on a computer that stays on.
-
-1. Copy this folder to the server.
-2. In a terminal, go to the folder and run: docker compose up -d
-3. Right away, open http://YOUR-SERVER'S-IP-ADDRESS:13390 in a browser on your
-   network, and choose a username and password. Until you do, anyone on your
-   network could.
-4. Under Settings, connect your Audiobookshelf. If it runs on the same server,
-   its address is http://host.docker.internal:13378
-
-If you forget the password, run this, then reload the page:
-
-   docker compose exec shelfcat shelfcat reset-login
-
-To update, replace the files in the folder with new ones, then run:
-
-   docker compose up -d --build
-
-Your friends and settings are kept in a Docker volume, not in this folder.
-Don't open these ports to the internet: the connections aren't encrypted. To
-use Shelfcat away from home, choose "Connect to Tailscale" under Settings.
 README.md and the docs folder have everything else.
 `
 )
@@ -171,14 +148,19 @@ func release() {
 			plain("icon.png", read("packaging/linux/icon.png")),
 			plain("shelfcat.service", read("packaging/linux/shelfcat.service")),
 		}, docs("linux", startLinux+startAll)...)),
-		// Docker calls the processors by the same names as Go.
-		zipped("docker", append([]file{
-			plain("compose.yaml", read("compose.yaml")),
-			plain("Dockerfile", read("packaging/docker/Dockerfile")),
-			program("shelfcat-amd64", built[linuxX64]),
-			program("shelfcat-arm64", built[linuxARM]),
-		}, docs("linux", startDocker)...)),
+		"compose.yaml",
 	}
+	check(os.WriteFile("dist/compose.yaml", read("compose.yaml"), 0o644))
+	check(os.WriteFile("dist/notes.md", whatsNew(string(read("CHANGELOG.md")), version), 0o644))
+	// For .github/workflows/release.yml to make the Docker image from. Docker
+	// calls the processors by the same names as Go.
+	writeFiles("dist/image", []file{
+		plain("Dockerfile", read("packaging/docker/Dockerfile")),
+		program("shelfcat-amd64", built[linuxX64]),
+		program("shelfcat-arm64", built[linuxARM]),
+		plain("LICENSE.txt", read("LICENSE")),
+		plain("Third-party licenses.txt", notices["linux"]),
+	})
 	var sums strings.Builder
 	for _, name := range made {
 		if name != "" {
@@ -254,6 +236,25 @@ func zipped(system string, files []file) string {
 	return name
 }
 
+func writeFiles(dir string, files []file) {
+	for _, f := range files {
+		name := filepath.Join(dir, f.name)
+		check(os.MkdirAll(filepath.Dir(name), 0o755))
+		check(os.WriteFile(name, f.data, f.mode))
+	}
+}
+
+// whatsNew finds a version's part of the changelog. Every version needs one,
+// because people are sent there to read it.
+func whatsNew(changelog, version string) []byte {
+	_, rest, _ := strings.Cut("\n"+changelog, "\n## "+version+"\n")
+	part, _, _ := strings.Cut(rest, "\n## ")
+	if part = strings.TrimSpace(part); part == "" {
+		log.Fatalf("CHANGELOG.md doesn't say what's new in %s.", version)
+	}
+	return []byte(part + "\n")
+}
+
 // windowsInstaller returns "" if NSIS isn't here to make it.
 func windowsInstaller(version string, files []file) string {
 	const name = "shelfcat-windows-setup.exe"
@@ -269,11 +270,7 @@ func windowsInstaller(version string, files []file) string {
 	tmp, err := os.MkdirTemp("", "shelfcat-release-")
 	check(err)
 	defer os.RemoveAll(tmp)
-	for _, f := range files {
-		name := filepath.Join(tmp, f.name)
-		check(os.MkdirAll(filepath.Dir(name), 0o755))
-		check(os.WriteFile(name, f.data, f.mode))
-	}
+	writeFiles(tmp, files)
 	out, err := filepath.Abs(filepath.Join("dist", name))
 	check(err)
 	if text, err := exec.Command(nsis, "-V2", "-WX", "-DVERSION="+version, "-DFROM="+tmp, "-DOUT="+out, "packaging/windows/installer.nsi").CombinedOutput(); err != nil {

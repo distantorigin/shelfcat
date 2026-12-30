@@ -1,5 +1,5 @@
-# Builds Shelfcat from this folder's source. The download for servers has a
-# simpler one, packaging/docker/Dockerfile. Keep the last part of both the same.
+# Builds Shelfcat from this folder's source. The ready-made image comes from
+# packaging/docker/Dockerfile. Keep the last part of both the same.
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./

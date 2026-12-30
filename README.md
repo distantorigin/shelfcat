@@ -65,6 +65,8 @@ You need [Go](https://go.dev/dl/) 1.27.5 or later. Run these commands in the rep
 
 To include the Windows installer in the downloads, install [NSIS](https://nsis.sourceforge.io/) first.
 
+[CHANGELOG.md](CHANGELOG.md) says what's new in each version.
+
 If you want to change the code, start with [AGENTS.md](AGENTS.md). It says where things are and which rules to keep.
 
 ## License

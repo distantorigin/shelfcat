@@ -18,7 +18,7 @@ Run these in the main folder:
 | Try random input | `go test -run '^$' -fuzz '^FuzzCleanFiles$' -fuzztime 10s ./src` |
 | Measure speed | `go test -run '^$' -bench . ./src` |
 
-Before calling a change done, run `go run ./build check`. Also look for data races if you touched locking, goroutines or anything that runs in the background. `.github/workflows/ci.yml` runs both on GitHub, and tries the Docker example.
+Before calling a change done, run `go run ./build check`. Also look for data races if you touched locking, goroutines or anything that runs in the background. `.github/workflows/ci.yml` runs both on GitHub, tries the Docker example, and makes the downloads.
 
 To try the program by hand, always pass a separate folder and ports, so that you don't touch the user's real keys, friends or running copy:
 
@@ -34,8 +34,10 @@ Stop it with `go run ./src --dir ./tmp-shelfcat stop`, then delete the folder. I
 | `src/pages/` | The page's HTML templates and scripts, which are built into the program |
 | `docs/` | Guides for users. README.md links to them, and the downloads include them |
 | `build/` | The build command. `release.go` makes the downloads. It isn't part of Shelfcat |
-| `packaging/` | The Windows installer script, Mac app, Linux install script and service, icons, and the Dockerfile for the server download |
-| `Dockerfile`, `compose.yaml` | The Docker example. It builds from source. The server download has the same `compose.yaml`, but a Dockerfile that copies in finished programs |
+| `packaging/` | The Windows installer script, Mac app, Linux install script and service, icons, and the Dockerfile for the ready-made image, which copies in finished programs |
+| `compose.yaml` | The Docker example, which is also a download. It uses the ready-made image |
+| `Dockerfile` | Builds an image from source |
+| `CHANGELOG.md` | What's new in each version, for the people who use Shelfcat |
 
 Go projects often use `cmd` and `internal` instead of `src`. This one keeps its single program in `src` on purpose.
 
@@ -167,6 +169,17 @@ If a difference is meant to be there, add it to `meantToDiffer` with the reason.
 - Write text that users see in plain, short sentences, without jargon. Error messages say what went wrong from the user's side.
 - Prefer the standard library. Ask before adding a dependency. Its license has to allow being included in the downloads; `build/release.go` collects the notices, and stops if it can't find one.
 - When behavior changes, update the guides in `docs/`, and README.md if it covers that. When a rule, file or command changes, update this file.
+
+## Release a version
+
+Only do this when the user asks. It's public straight away.
+
+1. Change `src/version.txt`. Use only numbers, such as `0.2` or `0.2.1`.
+2. Add a section for it to `CHANGELOG.md`, in the words of the people who use Shelfcat. `go run ./build release` stops if there isn't one.
+3. Commit, push, and wait for CI to pass.
+4. Push a tag that matches: `git tag v0.2`, then `git push origin v0.2`.
+
+`.github/workflows/release.yml` then runs CI again, and publishes what it made: the Docker image at `ghcr.io/distantorigin/shelfcat`, then the release. If it fails partway, run it again. To withdraw a version, delete its release and go back to an earlier image for `latest`.
 
 ## Packaging
 

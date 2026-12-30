@@ -2,12 +2,19 @@
 #
 #   docker compose up -d
 #
+# To update it later:
+#
+#   docker compose pull
+#   docker compose up -d
+#
 # Then open http://YOUR-SERVER'S-IP-ADDRESS:13390 right away and choose a
 # username and password. Until you do, anyone on your network could.
 services:
   shelfcat:
-    build: .
-    image: shelfcat
+    image: ghcr.io/distantorigin/shelfcat
+    # To build it from this folder's source instead, add this, and use
+    # "docker compose up -d --build" to start and update it.
+    # build: .
     container_name: shelfcat
     restart: unless-stopped
     ports:
