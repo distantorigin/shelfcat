@@ -444,6 +444,35 @@ func TestSavedWithoutAnAnswer(t *testing.T) {
 	}
 }
 
+func TestTracksStayInOrder(t *testing.T) {
+	t.Parallel()
+	long := " Tales " + strings.Repeat("of the goblet ", 10) + ".mp3"
+	for _, tc := range []struct{ names, want []string }{
+		{[]string{"01 One.mp3", "02 Two.mp3"}, []string{"01 One.mp3", "02 Two.mp3"}},
+		{[]string{"Book.m4b"}, []string{"Book.m4b"}},
+		{[]string{"Disk 1/01.mp3", "Disk 1/02.mp3", "Disk 2/01.mp3"}, []string{"001 - Disk 1 - 01.mp3", "002 - Disk 1 - 02.mp3", "003 - Disk 2 - 01.mp3"}},
+		{[]string{"Two.mp3", "One.mp3"}, []string{"001 - Two.mp3", "002 - One.mp3"}},
+	} {
+		var files []BookFile
+		for i, name := range tc.names {
+			files = append(files, BookFile{ID: "x", Name: name, Track: i + 1})
+		}
+		files = append(files, BookFile{ID: "x", Name: "cover.jpg"})
+		var got []string
+		for _, f := range numbered(uploadNames(files)) {
+			got = append(got, f.Name)
+		}
+		if want := append(tc.want, "cover.jpg"); !slices.Equal(got, want) {
+			t.Errorf("%q became %q", tc.names, got)
+		}
+	}
+	for i, f := range numbered(uploadNames(cleanFiles([]BookFile{{ID: "1", Name: "01" + long, Track: 1}, {ID: "2", Name: "02" + long, Track: 2}}))) {
+		if !strings.HasPrefix(f.Name, fmt.Sprintf("%03d - ", i+1)) {
+			t.Errorf("a long name became %q", f.Name)
+		}
+	}
+}
+
 func TestEpisodesNeedPermission(t *testing.T) {
 	t.Parallel()
 	abs := newFakeABS(t, fakeBook{"pod", "Pod", "Host", "", map[string][]byte{"1.mp3": []byte("x")}, 1})

@@ -17,7 +17,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -836,6 +838,9 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		return errNoLibrary
 	}
 	all := uploadNames(files)
+	if !b.Podcast { // the names of episodes say which ones we have
+		all = numbered(all)
+	}
 	files = all
 	sentTo, wasSent := in.sentTo()
 	if sentTo != "" {
@@ -990,6 +995,34 @@ func uploadNames(files []BookFile) []BookFile {
 		files[i].Name = strings.Join(strings.Fields(norm.NFC.String(files[i].Name)), " ")
 	}
 	return cleanFiles(files)
+}
+
+var firstNumber = regexp.MustCompile(`\d{1,4}`)
+
+// numbered puts track numbers in front of the names of a book's audio files, if
+// they wouldn't be played in the right order without. Audiobookshelf goes by the
+// first number in a name if the tags don't help, and cleanName may have cut it off.
+func numbered(files []BookFile) []BookFile {
+	files = slices.Clone(files)
+	var tracks []*BookFile
+	for i := range files {
+		if files[i].Track > 0 {
+			tracks = append(tracks, &files[i])
+		}
+	}
+	slices.SortStableFunc(tracks, func(a, b *BookFile) int { return a.Track - b.Track })
+	last, sorted := -1, true
+	for _, f := range tracks {
+		n, err := strconv.Atoi(firstNumber.FindString(f.Name))
+		sorted = sorted && err == nil && n > last
+		last = n
+	}
+	if len(tracks) > 1 && !sorted {
+		for i, f := range tracks {
+			f.Name = fmt.Sprintf("%03d - %s", i+1, f.Name)
+		}
+	}
+	return files
 }
 
 // about is a metadata.opf for Audiobookshelf. It would otherwise go by the tags
