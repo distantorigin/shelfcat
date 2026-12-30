@@ -52,21 +52,37 @@
       .catch(() => { heard += seconds }) // add it to the next one
   }
 
+  const focus = (el) => {
+    el.tabIndex = -1
+    el.focus({ preventScroll: true })
+  }
+
+  // Replacing text, even with the same, makes screen readers lose their place.
+  const say = (el, text) => {
+    if (el.firstChild) el.firstChild.data = text
+    else el.textContent = text
+  }
+  let shown = [] // the part and link that show last marked
+
   // show marks the current chapter or part, and says what's next.
   const show = () => {
     let current
     for (const a of document.querySelectorAll('ol a[data-at]')) if (Number(a.dataset.at) <= now() + slack) current = a
     current ??= document.querySelector(`ol a[data-part="${part + 1}"]`)
+    if (shown[0] === part && shown[1] === current) return
+    shown = [part, current]
     for (const a of document.querySelectorAll('ol a[aria-current]')) if (current && a !== current) a.removeAttribute('aria-current')
     current?.setAttribute('aria-current', 'true')
     if (files.length < 2) return
-    document.getElementById('part').textContent = `Part ${part + 1} of ${files.length}`
+    say(document.getElementById('part'), `Part ${part + 1} of ${files.length}`)
     const next = document.getElementById('next')
-    next.hidden = part + 1 >= files.length
+    const last = part + 1 >= files.length
+    if (last && next.contains(document.activeElement)) focus(document.querySelector('h1'))
+    next.hidden = last
     const a = next.querySelector('a')
     a.dataset.part = part + 2
     a.href = `${location.pathname}?part=${part + 2}`
-    a.textContent = `Next: Part ${part + 2} of ${files.length}`
+    say(a, `Next: Part ${part + 2} of ${files.length}`)
   }
 
   const go = (i, at) => {

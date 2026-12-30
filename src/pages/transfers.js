@@ -25,7 +25,7 @@
 
   // update makes one book match its new version.
   const update = (old, li) => {
-    if (status(old) !== status(li)) old.querySelector('p').textContent = status(li)
+    if (status(old) !== status(li)) old.querySelector('p').firstChild.data = status(li) // screen readers lose their place if it's replaced
     const [bar, newBar] = [old, li].map((x) => x.querySelector('progress'))
     if (bar?.hasAttribute('value') && newBar?.hasAttribute('value')) {
       if (bar.value !== newBar.value) bar.value = newBar.value
