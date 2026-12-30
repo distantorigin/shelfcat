@@ -65,6 +65,9 @@ func main() {
 	if *dir == "" {
 		fatal(errors.New("no home folder found; use --dir"))
 	}
+	if full, err := filepath.Abs(*dir); err == nil {
+		*dir = full // starting at login happens in another folder
+	}
 	logf := func(string, ...any) {}
 	if *verbose {
 		logf = log.Printf
