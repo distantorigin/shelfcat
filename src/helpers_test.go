@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -81,6 +82,7 @@ type fakeABS struct {
 	mu      sync.Mutex
 	paths   []string
 	uploads []upload
+	folders []string                  // where books are
 	user    string                    // whose key it is
 	places  map[string]map[string]any // that user's progress, by book ID
 	// tweak, if set before sharing, can change how a book is listed.
@@ -111,9 +113,9 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 	type m = map[string]any
 	mux.HandleFunc("GET /api/libraries", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, m{"libraries": []m{
-			{"id": "pods", "name": "Podcasts", "mediaType": "podcast", "folders": []m{{"id": "podfold"}}},
-			{"id": "lib", "name": "Books", "mediaType": "book", "folders": []m{{"id": "fold"}}},
-			{"id": "lib2", "name": "More", "mediaType": "book", "folders": []m{{"id": "fold2"}}}}})
+			{"id": "pods", "name": "Podcasts", "mediaType": "podcast", "folders": []m{{"id": "podfold", "fullPath": "/pods"}}},
+			{"id": "lib", "name": "Books", "mediaType": "book", "folders": []m{{"id": "fold", "fullPath": "/books"}}},
+			{"id": "lib2", "name": "More", "mediaType": "book", "folders": []m{{"id": "fold2", "fullPath": "/more"}}}}})
 	})
 	mux.HandleFunc("GET /api/libraries/{lib}/items", func(w http.ResponseWriter, r *http.Request) {
 		out := []m{}
@@ -184,6 +186,19 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 	mux.HandleFunc("GET /api/items/{id}/file/{ino}/download", func(w http.ResponseWriter, r *http.Request) {
 		data := find(r.PathValue("id")).files[strings.TrimPrefix(r.PathValue("ino"), "ino-")]
 		http.ServeContent(w, r, "x", time.Time{}, bytes.NewReader(data))
+	})
+	mux.HandleFunc("POST /api/filesystem/pathexists", func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Directory, FolderPath string }
+		json.NewDecoder(r.Body).Decode(&q)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if slices.Contains(a.folders, q.Directory) {
+			reply(w, m{"exists": true})
+		} else if up := path.Dir(q.Directory); slices.Contains(a.folders, up) || slices.Contains(a.folders, path.Dir(up)) {
+			reply(w, m{"exists": true, "libraryItemTitle": "It"})
+		} else {
+			reply(w, m{"exists": false})
+		}
 	})
 	mux.HandleFunc("POST /api/upload", func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 28); err != nil {

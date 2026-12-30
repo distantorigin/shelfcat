@@ -12,11 +12,24 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
 )
+
+func TestFolderName(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"Dune: Part  One": "Dune - Part One", "What? A/B": "What AB", "J.R.R.": "J.R.R", "...": "", "...And Ladies": "And Ladies", "Cafe\u0301": "Caf\u00e9",
+		"con": "_con", " a\u00a0b ": "a b", strings.Repeat("x", 300): strings.Repeat("x", 120), strings.Repeat("\u8a9e", 300): strings.Repeat("\u8a9e", 66),
+	} {
+		if got := folderName(in, 120); got != want {
+			t.Errorf("%q became %q, not %q", in, got, want)
+		}
+	}
+}
 
 // Audiobookshelf saves what it has if an upload pauses, so nothing may be sent
 // to it before all of the book is here.
@@ -103,6 +116,41 @@ func TestEarlyOK(t *testing.T) {
 	err := l.Add(context.Background(), Book{Title: "T"}, []BookFile{{ID: "1", Name: "a.mp3", Size: int64(len(data))}}, into(t.TempDir(), func(BookFile) io.ReadCloser { return io.NopCloser(bytes.NewReader(data)) }))
 	if err == nil || !read.Load() {
 		t.Errorf("read %v, %v", read.Load(), err)
+	}
+}
+
+// Two recordings added at once each get a folder, though neither is in the
+// library when they start.
+func TestTwoRecordingsAtOnce(t *testing.T) {
+	t.Parallel()
+	abs := newFakeABS(t)
+	abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		abs.mu.Lock()
+		defer abs.mu.Unlock()
+		if r.URL.Path == "/api/filesystem/pathexists" && len(abs.uploads) > 0 && len(abs.folders) == 0 {
+			abs.folders = []string{"Austen/Emma"} // where the first went
+		}
+		return false
+	})
+	var l Library
+	l.Set(&Server{URL: abs.URL, Key: fakeKey})
+	defer l.Set(nil)
+	var both, done sync.WaitGroup
+	both.Add(2)
+	for _, reader := range []string{"Bo", "Cy"} {
+		done.Go(func() {
+			if err := l.Add(context.Background(), Book{Title: "Emma", Author: "Austen", Narrator: reader, Seconds: 60}, []BookFile{{ID: "1", Name: "1.mp3", Size: 1}}, into(t.TempDir(), func(BookFile) io.ReadCloser {
+				both.Done()
+				both.Wait()
+				return io.NopCloser(strings.NewReader("x"))
+			})); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	done.Wait()
+	if u := abs.uploaded(); len(u) != 2 || u[0].fields["title"] != "Emma" || !strings.HasPrefix(u[1].fields["title"], "Emma {") {
+		t.Errorf("uploaded %v", u)
 	}
 }
 

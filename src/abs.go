@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -20,6 +21,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -147,8 +150,10 @@ type absLibrary struct {
 	ID        string
 	Name      string
 	MediaType string
-	Folders   []struct{ ID string }
+	Folders   []absFolder
 }
+
+type absFolder struct{ ID, FullPath string }
 
 func (l absLibrary) podcasts() bool { return l.MediaType == "podcast" }
 
@@ -218,6 +223,8 @@ type Library struct {
 	due     time.Time     // when to load again
 	err     error         // from the last load, if it failed
 	details map[string]cachedDetails
+	sending chan struct{} // holds one while uploading
+	recent  []recentBook  // uploaded, and perhaps not in idx yet
 }
 
 type cachedDetails struct {
@@ -263,7 +270,7 @@ func (l *Library) Set(s *Server) {
 	if l.stop != nil {
 		l.stop()
 	}
-	l.srv, l.idx, l.err, l.loading, l.details, l.stop = s, nil, nil, nil, nil, nil
+	l.srv, l.idx, l.err, l.loading, l.details, l.stop, l.recent = s, nil, nil, nil, nil, nil, nil
 	if s != nil {
 		l.ctx, l.stop = context.WithCancel(context.Background())
 		l.began = time.Now()
@@ -545,10 +552,10 @@ type errSource struct{ error }
 func (e errSource) Unwrap() error { return e.error }
 
 // destination picks the library and folder for a new book.
-func (s *Server) destination(ctx context.Context, podcast bool) (library, folder string, err error) {
+func (s *Server) destination(ctx context.Context, podcast bool) (library string, folder absFolder, err error) {
 	libs, err := s.libraries(ctx)
 	if err != nil {
-		return "", "", err
+		return "", folder, err
 	}
 	libs = slices.DeleteFunc(libs, func(l absLibrary) bool { return l.podcasts() != podcast || len(l.Folders) == 0 })
 	chosen := s.BookTo
@@ -557,12 +564,162 @@ func (s *Server) destination(ctx context.Context, podcast bool) (library, folder
 	}
 	if len(libs) == 0 {
 		if podcast {
-			return "", "", errors.New("your Audiobookshelf has no podcast library to add this to")
+			return "", folder, errors.New("your Audiobookshelf has no podcast library to add this to")
 		}
-		return "", "", errors.New("your Audiobookshelf has no book library to add this to")
+		return "", folder, errors.New("your Audiobookshelf has no book library to add this to")
 	}
 	i := max(0, slices.IndexFunc(libs, func(l absLibrary) bool { return l.ID == chosen }))
-	return libs[i].ID, libs[i].Folders[0].ID, nil
+	return libs[i].ID, libs[i].Folders[0], nil
+}
+
+// uploadTo says where Audiobookshelf should put a new book. It makes the
+// folder's name from the author, series and title.
+type uploadTo struct{ library, folder, author, series, title string }
+
+// dir is the folder within the library's.
+func (to uploadTo) dir(podcast bool) string {
+	if podcast {
+		return to.title
+	}
+	return path.Join(to.author, to.series, to.title)
+}
+
+// place decides where a book goes. Audiobookshelf treats everything in a folder
+// as one book, and before 2.39 it replaced files that were already there.
+func (l *Library) place(ctx context.Context, srv *Server, b *Book) (to uploadTo, err error) {
+	library, folder, err := srv.destination(ctx, b.Podcast)
+	if err != nil {
+		return to, err
+	}
+	to = uploadTo{library, folder.ID, folderName(b.Author, 120), folderName(seriesName(b.Series), 120), cmp.Or(folderName(b.Title, 120), "untitled")}
+	if to.author == "" {
+		to.series = "" // or it would take that for the author
+	}
+	another := l.anotherVersion(ctx, b)
+	for {
+		dir := to.dir(b.Podcast)
+		taken, inside, err := srv.taken(ctx, folder.FullPath, dir)
+		switch {
+		case err != nil:
+			return to, err
+		case !taken:
+			return to, nil
+		case inside && to.series != "":
+			to.series = "" // its first book has the same name, so this would be inside that
+		case another != "" && to.title != another:
+			to.title = another
+		default:
+			return to, fmt.Errorf("your Audiobookshelf already has a folder for this, called %s", dir)
+		}
+	}
+}
+
+// recentBook is one we uploaded at that time. After a while, idx knows better.
+type recentBook struct {
+	Book
+	at time.Time
+}
+
+const recently = 10 * time.Minute
+
+// anotherVersion is a title for b that keeps it apart from what we have, if all
+// of that is known to be something else: read by someone else, or an ebook. It's
+// empty if b may be what we have.
+func (l *Library) anotherVersion(ctx context.Context, b *Book) string {
+	_, idx, err := l.index(ctx)
+	if err != nil || b.Podcast || !b.hasAudio() {
+		return ""
+	}
+	l.mu.Lock()
+	recent := l.recent
+	l.mu.Unlock()
+	have := slices.Clone(idx.books)
+	title, author, reader := normal(b.Title), normal(b.Author), normal(b.Narrator)
+	var ebook, audio bool
+	for _, u := range recent {
+		if time.Since(u.at) < recently {
+			have = append(have, u.Book)
+		}
+	}
+	for i := range have {
+		if o := &have[i]; normal(o.Title) != title || normal(o.Author) != author || o.Podcast {
+			continue
+		} else if !o.hasAudio() {
+			ebook = true
+		} else if r := normal(o.Narrator); r == "" || reader == "" || r == reader {
+			return ""
+		} else {
+			audio = true
+		}
+	}
+	switch {
+	case reader != "" && (audio || ebook):
+		return folderName(b.Title, 70) + " {" + folderName(b.Narrator, 40) + "}" // Audiobookshelf looks for the narrator there
+	case ebook:
+		return folderName(b.Title, 100) + " (audiobook)"
+	}
+	return ""
+}
+
+// taken reports whether a folder exists, or would be inside another book's.
+func (s *Server) taken(ctx context.Context, folder, dir string) (taken, inside bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	// Audiobookshelf before 2.20 wants filepath instead of the others.
+	body, err := json.Marshal(map[string]string{"folderPath": folder, "directory": dir, "filepath": strings.TrimRight(folder, "/") + "/" + dir})
+	if err != nil {
+		return false, false, err
+	}
+	res, err := s.do(ctx, "POST", "/api/filesystem/pathexists", http.Header{"Content-Type": {"application/json"}}, bytes.NewReader(body))
+	if err != nil {
+		return false, false, fmt.Errorf("%w: %w", errAway, err)
+	}
+	defer res.Body.Close()
+	var v struct {
+		Exists           bool
+		LibraryItemTitle *string
+	}
+	switch res.StatusCode {
+	case http.StatusOK:
+		err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&v)
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		err = fmt.Errorf("%w: it replied %s", errAway, res.Status)
+	case http.StatusForbidden:
+		err = errNoUpload
+	default:
+		err = fmt.Errorf("Audiobookshelf couldn't check for this book (%s)", res.Status)
+	}
+	return v.Exists, v.LibraryItemTitle != nil, err
+}
+
+var errNoUpload = errors.New("your Audiobookshelf API key's user isn't allowed to upload")
+
+// folderName is how Audiobookshelf would write s as a folder's name, but cut
+// shorter. It may be empty.
+func folderName(s string, limit int) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case !unicode.IsPrint(r) || r == unicode.ReplacementChar || strings.ContainsRune(`/?<>\:*|"`, r):
+			return -1
+		}
+		return r
+	}, strings.Replace(norm.NFC.String(s), ":", " - ", 1))
+	s = strings.Join(strings.Fields(s), " ")
+	units := 0
+	for i, r := range s {
+		units += utf16.RuneLen(r) // Audiobookshelf counts these, and filesystems count bytes
+		if units > limit || i+utf8.RuneLen(r) > limit*5/3 {
+			s = s[:i]
+			break
+		}
+	}
+	s = strings.Trim(s, ". ") // it skips folders that start with a dot
+	if first, _, _ := strings.Cut(strings.ToLower(s), "."); slices.Contains(deviceNames, first) {
+		s = "_" + s
+	}
+	return s
 }
 
 // arriving is where a book goes until all of it is here.
@@ -580,12 +737,21 @@ type arriving struct {
 func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving) error {
 	l.mu.Lock()
 	srv := l.srv
+	if l.sending == nil {
+		l.sending = make(chan struct{}, 1)
+	}
+	sending := l.sending
 	l.mu.Unlock()
 	if srv == nil {
 		return errNoLibrary
 	}
 	files = uploadNames(files)
-	library, folder, err := srv.destination(ctx, b.Podcast)
+	var to uploadTo
+	where := func() (err error) {
+		to, err = l.place(ctx, srv, &b)
+		return err
+	}
+	err := where() // before fetching it for nothing
 	if err != nil {
 		return err
 	}
@@ -599,6 +765,16 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		return fmt.Errorf("couldn't save this on the way to your Audiobookshelf: %w", err)
 	}
 
+	// One at a time, or two recordings of a book could choose the same folder.
+	select {
+	case sending <- struct{}{}:
+		defer func() { <-sending }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := where(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pr, pw := io.Pipe()
@@ -607,8 +783,7 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 	go func() {
 		err := func() error {
 			for _, kv := range [][2]string{
-				{"title", cleanName(b.Title)}, {"author", b.Author}, {"series", seriesName(b.Series)},
-				{"library", library}, {"folder", folder},
+				{"title", to.title}, {"author", to.author}, {"series", to.series}, {"library", to.library}, {"folder", to.folder},
 			} {
 				if err := mw.WriteField(kv[0], kv[1]); err != nil {
 					return err
@@ -648,11 +823,15 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		}
 		// Audiobookshelf takes a moment to notice new files, or longer when
 		// it's busy.
+		l.mu.Lock()
+		l.recent = slices.DeleteFunc(slices.Clone(l.recent), func(o recentBook) bool { return time.Since(o.at) > recently })
+		l.recent = append(l.recent, recentBook{b, time.Now()})
+		l.mu.Unlock()
 		l.Stale(15 * time.Second)
 		time.AfterFunc(time.Minute, func() { l.Stale(0) })
 		return nil
 	case http.StatusForbidden:
-		return errors.New("your Audiobookshelf API key's user isn't allowed to upload")
+		return fmt.Errorf("%w here, or Audiobookshelf can't write to the folder", errNoUpload)
 	case http.StatusConflict:
 		return errors.New("your Audiobookshelf already has files for this book")
 	case http.StatusRequestTimeout:
