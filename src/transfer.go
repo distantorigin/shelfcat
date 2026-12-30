@@ -268,7 +268,7 @@ func (t *Transfer) Status() string {
 	case queued:
 		return "Waiting its turn"
 	case waiting:
-		if errors.Is(err, errAway) {
+		if errors.Is(err, errAway) || errors.Is(err, errSaving) {
 			return "Waiting for your Audiobookshelf server"
 		}
 		return "Waiting for someone who has it to come online"
@@ -447,7 +447,7 @@ func (n *Node) run(t *Transfer) {
 				end(failed, errors.New("the connection kept dropping"))
 				return
 			}
-		case errors.Is(err, errAway):
+		case errors.Is(err, errAway), errors.Is(err, errSaving):
 			if t.done.Load() > 0 { // it was the upload that failed
 				restarts++
 			}

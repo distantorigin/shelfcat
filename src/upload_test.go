@@ -291,3 +291,52 @@ func TestHalfAFileIsKept(t *testing.T) {
 		t.Errorf("after a power cut: %q", b)
 	}
 }
+
+// A proxy may give up on an upload that Audiobookshelf goes on to save.
+func TestSavedWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t, fakeBook{"new", "Emma", "Austen", "", oneFile([]byte("x")), 0})
+	var uploads, listed atomic.Int32
+	mine.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.URL.Path == "/api/upload":
+			io.Copy(io.Discard, r.Body)
+			uploads.Add(1)
+			mine.mu.Lock()
+			mine.folders = []string{"Austen/Emma"}
+			mine.mu.Unlock()
+			w.WriteHeader(504)
+			return true
+		case strings.HasSuffix(r.URL.Path, "/items") && listed.Load() == 0:
+			io.WriteString(w, `{"results":[]}`)
+			return true
+		}
+		return false
+	})
+	mine.tweak = func(_ string, item, _, _ map[string]any) { item["relPath"] = "Austen/Emma" }
+	share(t, me, mine)
+	share(t, ann, newFakeABS(t, fakeBook{"b", "Emma", "Austen", "", oneFile([]byte("x")), 0}))
+	pair(t, ann, me, "ann", "me")
+	src := sourcesOf(t, me, "emma")
+	if err := me.StartTransfer(Book{Title: "Emma", Author: "Austen"}, src); err != nil {
+		t.Fatal(err)
+	}
+	tr := me.Transfers()[0]
+	waits := func() bool { state, _ := tr.get(); return state == waiting }
+	eventually(t, "the wait", 20*time.Second, waits)
+	tryAgain(me)
+	eventually(t, "a second look", 20*time.Second, func() bool { _, err := tr.get(); return errors.Is(err, errSaving) })
+	listed.Store(1)
+	eventually(t, "the book", 20*time.Second, func() bool {
+		if waits() {
+			tryAgain(me)
+		}
+		return !tr.Active()
+	})
+	if tr.Status() != "Added to your library" || uploads.Load() != 1 {
+		t.Errorf("%s, after %d uploads", tr.Status(), uploads.Load())
+	}
+}

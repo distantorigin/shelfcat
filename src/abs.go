@@ -53,6 +53,8 @@ type Book struct {
 	Cover    bool   `json:",omitempty"`
 	Added    int64  `json:",omitempty"` // Unix milliseconds
 	Steps    int    `json:",omitempty"` // in lists: how many friends it was passed along by
+
+	folder string // of our own podcasts, within the library
 }
 
 // key is the same for books we'd call the same.
@@ -81,6 +83,7 @@ var (
 	errNoLibrary = errors.New("no Audiobookshelf server is set up")
 	errNotFound  = errors.New("not found")
 	errAway      = errors.New("couldn't reach Audiobookshelf") // it may be back soon
+	errSaving    = errors.New("your Audiobookshelf may have saved this, in a folder that it doesn't list yet")
 )
 
 // The key must never follow a redirect to somewhere else.
@@ -180,6 +183,7 @@ func (s *Server) allBooks(ctx context.Context) ([]Book, error) {
 				ID                   string
 				IsMissing, IsInvalid bool
 				Size, AddedAt        int64
+				RelPath              string
 				Media                struct {
 					Duration    float64
 					NumEpisodes int
@@ -202,6 +206,7 @@ func (s *Server) allBooks(ctx context.Context) ([]Book, error) {
 				Narrator: m.NarratorName, Series: m.SeriesName, Seconds: r.Media.Duration, Size: r.Size,
 				Podcast: l.podcasts(), Episodes: r.Media.NumEpisodes,
 				Ebook: r.Media.EbookFormat, Cover: r.Media.CoverPath != "", Added: r.AddedAt,
+				folder: r.RelPath,
 			})
 		}
 	}
@@ -614,6 +619,27 @@ func (l *Library) place(ctx context.Context, srv *Server, b *Book) (to uploadTo,
 	}
 }
 
+// saved reports whether an upload to dir that we got no answer to was saved. It
+// returns an error while that isn't clear.
+func (l *Library) saved(ctx context.Context, srv *Server, b *Book, dir string) (bool, error) {
+	_, folder, err := srv.destination(ctx, b.Podcast)
+	if err != nil {
+		return false, err
+	}
+	if taken, _, err := srv.taken(ctx, folder.FullPath, dir); err != nil || !taken {
+		return false, err
+	}
+	l.Stale(0)
+	_, idx, err := l.index(ctx)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(idx.books, func(o Book) bool { return o.Podcast == b.Podcast && strings.EqualFold(o.folder, dir) }) {
+		return true, nil
+	}
+	return false, fmt.Errorf("%w, called %s. Look for it there before you try again", errSaving, dir)
+}
+
 // recentBook is one we uploaded at that time. After a while, idx knows better.
 type recentBook struct {
 	Book
@@ -746,6 +772,16 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		return errNoLibrary
 	}
 	files = uploadNames(files)
+	sentTo, _ := in.sentTo()
+	if sentTo != "" {
+		saved, err := l.saved(ctx, srv, &b, sentTo)
+		if errors.Is(err, errSaving) {
+			in.got(1, 1)
+		}
+		if saved || err != nil {
+			return err
+		}
+	}
 	var to uploadTo
 	where := func() (err error) {
 		to, err = l.place(ctx, srv, &b)
@@ -804,6 +840,9 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 					return err
 				}
 			}
+			if err := in.setSentTo(to.dir(b.Podcast)); err != nil {
+				return err
+			}
 			return mw.Close()
 		}()
 		pw.CloseWithError(err)
@@ -851,6 +890,17 @@ func uploadNames(files []BookFile) []BookFile {
 		files[i].Name = strings.Join(strings.Fields(norm.NFC.String(files[i].Name)), " ")
 	}
 	return cleanFiles(files)
+}
+
+// sentTo says whether all of the book was sent before, but perhaps not saved, and
+// to which folder.
+func (in *arriving) sentTo() (string, bool) {
+	b, err := os.ReadFile(filepath.Join(in.dir, "sent to")) // can't be a file's name, as those have an extension
+	return string(b), err == nil
+}
+
+func (in *arriving) setSentTo(dir string) error {
+	return os.WriteFile(filepath.Join(in.dir, "sent to"), []byte(dir), 0o600)
 }
 
 // partly is where part of a file is kept. The name says exactly which file it's
