@@ -31,11 +31,14 @@ type item struct {
 	series  string
 	number  string // position in the series
 	authors []string
+	// textOnly means that our own library has the ebook, and someone else has
+	// the audiobook.
+	textOnly bool
 }
 
 // mine says whether it's in our own library.
 func (it *item) mine() bool {
-	return slices.ContainsFunc(it.sources, func(s string) bool { return strings.HasPrefix(s, "/") })
+	return !it.textOnly && slices.ContainsFunc(it.sources, isOwn)
 }
 
 func (v *view) mine(id string) bool {
@@ -43,7 +46,7 @@ func (v *view) mine(id string) bool {
 	return it != nil && it.mine()
 }
 
-func (it *item) hasAudio() bool { return it.Podcast || it.Seconds > 0 || it.Ebook == "" }
+func isOwn(source string) bool { return strings.HasPrefix(source, "/") }
 
 type catalog struct {
 	secret []byte
@@ -173,7 +176,7 @@ func (n *Node) View(ctx context.Context) *view {
 			key := itemKey(&b)
 			it := c.newItem(b, key)
 			if old := v.byID[it.ID]; old != nil {
-				it.merge(old)
+				it.merge(old, source == "")
 			}
 			it.sources = append(it.sources, source+"/"+b.ID)
 			v.steps[source+"/"+b.ID] = b.Steps
@@ -278,13 +281,19 @@ func (v *view) search(query string) (out []*item) {
 	return out
 }
 
-// merge takes over from an item for the same book that was found earlier.
-func (it *item) merge(old *item) {
+// merge takes over from an item for the same book that was found earlier. own
+// says whether this copy is ours. Our copies come first.
+func (it *item) merge(old *item, own bool) {
 	it.sources = old.sources
+	it.textOnly = old.textOnly || !own && old.mine() && !old.hasAudio() && it.hasAudio()
 	added := max(it.Added, old.Added)
 	cover := it.Cover || old.Cover
 	ebook := cmp.Or(old.Ebook, it.Ebook)
-	if !it.Podcast || old.Episodes >= it.Episodes {
+	better := it.Episodes > old.Episodes
+	if !it.Podcast {
+		better = it.hasAudio() && !old.hasAudio()
+	}
+	if !better {
 		it.Book = old.Book
 	}
 	it.Added, it.Cover, it.Ebook = added, cover, ebook
@@ -632,11 +641,19 @@ func (c *catalog) distrust(it *item, source string) {
 	}
 }
 
-// OpenItem gets an item's details from the best source that answers.
+// OpenItem gets an item's details from the best source that answers, and that
+// has the audio if anyone does.
 func (n *Node) OpenItem(ctx context.Context, it *item) (*openItem, error) {
+	if !it.Podcast && it.Seconds > 0 {
+		o, err := n.openWhere(ctx, it, func(o *openItem) bool { return len(o.tracks()) > 0 })
+		if !errors.Is(err, errNotFound) {
+			return o, err
+		}
+	}
 	return n.openWhere(ctx, it, func(*openItem) bool { return true })
 }
 
+// openWhere gets an item's details from the best source that ok accepts.
 func (n *Node) openWhere(ctx context.Context, it *item, ok func(*openItem) bool) (*openItem, error) {
 	err := errUnavailable
 	for _, s := range n.byAvailability(it.sources) {

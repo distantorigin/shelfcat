@@ -59,6 +59,8 @@ func (b *Book) key() string {
 	return k
 }
 
+func (b *Book) hasAudio() bool { return b.Podcast || b.Seconds > 0 || b.Ebook == "" }
+
 // BookFile is one file of a book.
 type BookFile struct {
 	ID   string

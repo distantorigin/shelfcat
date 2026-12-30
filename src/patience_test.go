@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -207,6 +208,35 @@ func TestManyFilesOfOneName(t *testing.T) {
 
 // ---- Things that look alike ----
 
+func TestEbookDoesNotHideAudiobook(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, page := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t, fakeBook{"mine", "Dune", "Frank Herbert", "", map[string][]byte{"Dune.epub": []byte("text")}, 0})
+	mine.tweak = func(_ string, _, media, _ map[string]any) { media["duration"], media["ebookFormat"] = 0, "epub" }
+	share(t, me, mine)
+	share(t, ann, newFakeABS(t, fakeBook{"hers", "Dune", "Frank Herbert", "", oneFile([]byte("audio")), 0}))
+	pair(t, ann, me, "ann", "me")
+	p := newPhone(t, me, "Tris")
+	v := me.View(t.Context())
+	if len(v.items) != 1 || !v.items[0].hasAudio() || v.items[0].mine() {
+		t.Fatalf("in the catalogue: %+v", v.items)
+	}
+	full := p.json("GET", "/api/items/"+v.items[0].ID, nil)
+	if n := at(full, "media", "numTracks"); n != 1.0 {
+		t.Errorf("%v tracks", n)
+	}
+	b, _ := io.ReadAll(p.do("GET", "/api/items/"+v.items[0].ID+"/ebook", nil).Body)
+	if string(b) != "text" {
+		t.Errorf("the ebook is %q", b)
+	}
+	if r := me.search(t.Context(), "dune", true); len(r.Results) != 1 {
+		t.Errorf("among books I don't have: %+v", r)
+	}
+	want(t, "searching", page.get(t, "/?q="+url.QueryEscape("dune")), "Add to my library")
+}
+
 func TestEpisodesWithTheSameTitle(t *testing.T) {
 	t.Parallel()
 	n := &Node{catalog: catalog{secret: []byte("s")}}
@@ -317,6 +347,21 @@ func TestPausedPlayerLetsGo(t *testing.T) {
 	}
 }
 
+func TestOwnEbookAndAudiobookAreOurs(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t, newDir(t, testRelay(t)))
+	abs := newFakeABS(t, fakeBook{"text", "Dune", "", "", map[string][]byte{"d.epub": []byte("x")}, 0}, fakeBook{"audio", "Dune", "", "", oneFile([]byte("x")), 0})
+	abs.tweak = func(id string, _, media, _ map[string]any) {
+		if id == "text" {
+			media["duration"], media["ebookFormat"] = 0, "epub"
+		}
+	}
+	share(t, n, abs)
+	if items := n.View(t.Context()).items; len(items) != 1 || !items[0].mine() {
+		t.Errorf("not ours: %+v", items)
+	}
+}
+
 func TestGenresAreCutShort(t *testing.T) {
 	t.Parallel()
 	var d Details
@@ -325,5 +370,33 @@ func TestGenresAreCutShort(t *testing.T) {
 	}
 	if d.tidy(); cap(d.Genres) > 100 {
 		t.Errorf("room for %d genres", cap(d.Genres))
+	}
+}
+
+// Someone further away has the audiobook of an ebook we have.
+func TestFarAudiobookIsNotOurs(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	var all []*Node
+	for range 4 {
+		n, _ := start(t, newDir(t, reg))
+		all = append(all, n)
+	}
+	me, cat := all[0], all[3]
+	mine := newFakeABS(t, fakeBook{"mine", "Dune", "", "", map[string][]byte{"Dune.epub": []byte("text")}, 0})
+	mine.tweak = func(_ string, _, media, _ map[string]any) { media["duration"], media["ebookFormat"] = 0, "epub" }
+	share(t, me, mine)
+	share(t, cat, newFakeABS(t, fakeBook{"hers", "Dune", "", "", oneFile([]byte("audio")), 0}))
+	for i, names := range [][2]string{{"me", "ann"}, {"ann", "bea"}, {"bea", "cat"}} {
+		pair(t, all[i+1], all[i], names[1], names[0])
+	}
+	setWide(t, true, cat)
+	eventually(t, "the audiobook", 40*time.Second, func() bool {
+		refreshLists(all...)
+		items := me.View(t.Context()).items
+		return len(items) == 1 && items[0].hasAudio()
+	})
+	if r := me.search(t.Context(), "dune", true); len(r.Results) != 1 || r.Results[0].Mine || !r.Results[0].hasAudio() {
+		t.Errorf("among books we don't have: %+v", r)
 	}
 }

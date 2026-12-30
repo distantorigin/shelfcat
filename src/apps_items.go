@@ -301,16 +301,12 @@ func (a *appServer) file(w http.ResponseWriter, r *http.Request, l *Login) {
 	}
 	id := r.PathValue("file")
 	if id == "" {
-		o, err := a.n.OpenItem(r.Context(), it)
+		o, err := a.n.openWhere(r.Context(), it, func(o *openItem) bool { _, ok := o.ebook(); return ok })
 		if err != nil {
 			a.refuse(w, err)
 			return
 		}
-		f, ok := o.ebook()
-		if !ok {
-			a.refuse(w, errNotFound)
-			return
-		}
+		f, _ := o.ebook()
 		id = o.inos[f.ID]
 	}
 	a.serve(w, r, it, id)

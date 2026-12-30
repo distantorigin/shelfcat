@@ -507,10 +507,10 @@ func (n *Node) keepLiked(login string, it *item) {
 			if now := n.View(n.ctx).byID[it.ID]; now != nil {
 				it = now // people who have it may have changed since
 			}
-			if it.mine() || slices.ContainsFunc(own, func(b Book) bool { return itemKey(&b) == itemKey(&it.Book) }) {
+			if it.mine() || slices.ContainsFunc(own, func(b Book) bool { return b.hasAudio() && itemKey(&b) == itemKey(&it.Book) }) {
 				return
 			}
-			err = n.StartTransfer(it.Book, it.sources)
+			err = n.StartTransfer(it.Book, slices.DeleteFunc(slices.Clone(it.sources), isOwn))
 		}
 		if err != nil {
 			n.logf("adding %q after listening to it: %v", it.Title, err)

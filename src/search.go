@@ -532,14 +532,18 @@ func (n *Node) search(ctx context.Context, query string, others bool) SearchResu
 			r = &Result{Book: b}
 			merged[k] = r
 			out.Results = append(out.Results, r)
+		} else if b.hasAudio() && !r.hasAudio() {
+			r.Book = b
 		}
 		return r
 	}
+	own := map[*Result]bool{} // and whether we have the audio
 	for i, books := range found {
 		for _, b := range books {
 			r := result(b)
 			if i == len(friends) {
-				r.Mine, r.own = true, b.ID
+				r.own = b.ID
+				own[r] = own[r] || b.hasAudio()
 			} else {
 				r.Sources = append(r.Sources, friends[i].Name+"/"+b.ID)
 			}
@@ -563,6 +567,9 @@ func (n *Node) search(ctx context.Context, query string, others bool) SearchResu
 		}
 	}
 
+	for r, audio := range own {
+		r.Mine = audio || !r.hasAudio() // having the ebook isn't having the audiobook
+	}
 	for _, r := range out.Results {
 		// Our own copy may not have matched, if it says less about the book.
 		r.have = r.Mine || v.mine(n.catalog.id("item", itemKey(&r.Book)))
