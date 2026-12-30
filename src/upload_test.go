@@ -300,6 +300,34 @@ func TestArrivedFilesAreKept(t *testing.T) {
 	}
 }
 
+func TestSecondFriendIsTried(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t)
+	share(t, me, mine)
+	var broken atomic.Pointer[fakeABS] // whoever is asked first
+	for _, name := range []string{"ann", "bea"} {
+		f, _ := start(t, newDir(t, reg))
+		abs := newFakeABS(t, fakeBook{"b", "Emma", "", "", oneFile([]byte("x")), 0})
+		abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, "/download") || !broken.CompareAndSwap(nil, abs) && broken.Load() != abs {
+				return false
+			}
+			w.WriteHeader(404) // the file is gone, and Audiobookshelf hasn't noticed
+			return true
+		})
+		share(t, f, abs)
+		pair(t, f, me, name, "me")
+	}
+	if err := me.StartTransfer(Book{Title: "Emma"}, sourcesOf(t, me, "emma")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a failure", 20*time.Second, func() bool { return broken.Load() != nil && strings.HasPrefix(me.Transfers()[0].Status(), "Waiting") })
+	tryAgain(me)
+	eventually(t, "the book", 20*time.Second, func() bool { return len(mine.uploaded()) == 1 })
+}
+
 func TestTryAgainAfterQueueNotSaved(t *testing.T) {
 	t.Parallel()
 	dir := newDir(t, testRelay(t))

@@ -229,6 +229,7 @@ type Wanted struct {
 type Transfer struct {
 	Wanted
 	total, done atomic.Int64
+	from, bad   string // the last source, and the last that failed, only for run
 	ctx         context.Context
 	cancel      context.CancelFunc
 	over        chan struct{} // closed when run is
@@ -423,7 +424,7 @@ func (n *Node) drop(which func(*Transfer) bool) {
 
 const (
 	retryTransfer = time.Minute
-	maxRestarts   = 5 // times to start a book over after getting part of it
+	maxRestarts   = 5 // times to start a book over
 )
 
 func (n *Node) run(t *Transfer) {
@@ -443,7 +444,7 @@ func (n *Node) run(t *Transfer) {
 		}
 		t.set(s, err)
 	}
-	restarts := 0
+	restarts, best := 0, map[string]int64{} // the most we've had, by source
 	for {
 		n.mu.Lock()
 		arrived := n.arrived // taken before trying, so an arrival isn't missed
@@ -456,6 +457,9 @@ func (n *Node) run(t *Transfer) {
 			err = n.attempt(t)
 			<-n.slots
 		}
+		if here := t.done.Load(); here > best[t.from] {
+			restarts, best[t.from] = 0, here // it's getting somewhere
+		}
 		var fromFriend errSource
 		switch {
 		case err == nil:
@@ -465,11 +469,12 @@ func (n *Node) run(t *Transfer) {
 			end(cancelled, nil)
 			return
 		case errors.As(err, &fromFriend):
-			if t.done.Load() > 0 {
-				restarts++
-			}
-			if restarts >= maxRestarts {
-				end(failed, errors.New("the connection kept dropping"))
+			if restarts++; restarts >= maxRestarts {
+				if t.done.Load() == 0 {
+					end(failed, errors.New("whoever has this can't send it at the moment"))
+				} else {
+					end(failed, errors.New("the connection kept dropping"))
+				}
 				return
 			}
 		case errors.Is(err, errAway), errors.Is(err, errSaving):
@@ -497,18 +502,25 @@ func (n *Node) run(t *Transfer) {
 // attempt copies the book once, from whoever has it.
 func (n *Node) attempt(t *Transfer) error {
 	t.done.Store(0)
-	src, err := n.open(t.ctx, t.Book, n.withinReach(t.Sources))
+	// Whoever couldn't send it last time is only asked if nobody else has it.
+	others := func(s []string) []string { return slices.DeleteFunc(s, func(s string) bool { return s == t.bad }) }
+	src, err := n.open(t.ctx, t.Book, others(n.withinReach(t.Sources)))
 	if err != nil {
 		// Someone else may have it, or the same friend under a new handle.
-		if src, err = n.open(t.ctx, t.Book, n.findAgain(t.ctx, t.Book)); err != nil {
-			return err
-		}
+		src, err = n.open(t.ctx, t.Book, others(n.findAgain(t.ctx, t.Book)))
+	}
+	if err != nil && t.bad != "" {
+		src, err = n.open(t.ctx, t.Book, n.withinReach([]string{t.bad}))
+	}
+	if err != nil {
+		return err
 	}
 	t.total.Store(src.size())
 	t.set(copying, nil)
-	return n.lib.Add(t.ctx, t.Book, src.files, arriving{
+	t.from, t.bad = src.name+"/"+src.id, ""
+	err = n.lib.Add(t.ctx, t.Book, src.files, arriving{
 		dir:  filepath.Join(n.incoming(), t.Ref),
-		from: src.name + "/" + src.id,
+		from: t.from,
 		open: func(f BookFile, at int64) io.ReadCloser {
 			return &counter{&resumer{ctx: t.ctx, s: src, f: f, at: at}, &t.done}
 		},
@@ -517,6 +529,10 @@ func (n *Node) attempt(t *Transfer) error {
 			t.total.Store(total)
 		},
 	})
+	if errors.As(err, new(errSource)) {
+		t.bad = t.from
+	}
+	return err
 }
 
 // incoming is where books are kept until they can be uploaded.
