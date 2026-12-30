@@ -189,6 +189,10 @@ func (a *appServer) offlineSession(w http.ResponseWriter, r *http.Request, l *Lo
 		return
 	}
 	if res := a.syncOffline(r.Context(), l, s); res["success"] != true {
+		if s.worthKeeping() {
+			a.refuse(w, errUnavailable)
+			return
+		}
 		a.refuse(w, errNotFound)
 		return
 	}
@@ -200,11 +204,24 @@ func (a *appServer) offlineSessions(w http.ResponseWriter, r *http.Request, l *L
 	if !receive(w, r, &req) {
 		return
 	}
-	results := []obj{}
+	results, again := []obj{}, false
 	for _, s := range req.Sessions {
-		results = append(results, a.syncOffline(r.Context(), l, s))
+		res := a.syncOffline(r.Context(), l, s)
+		results = append(results, res)
+		again = again || res["success"] != true && s.worthKeeping()
+	}
+	if again {
+		a.refuse(w, errUnavailable)
+		return
 	}
 	send(w, obj{"results": results})
+}
+
+// worthKeeping reports whether an app should send s again later, if we don't
+// know the book. Whoever has it may only be offline. Apps delete all the sessions
+// they sent unless the whole request fails; sending the others twice is harmless.
+func (s *offlineSession) worthKeeping() bool {
+	return s.ID != "" && s.LibraryItemID != "" && time.Since(time.UnixMilli(int64(s.UpdatedAt))) < 30*24*time.Hour
 }
 
 // syncOffline takes in a session that an app played from a downloaded copy.
