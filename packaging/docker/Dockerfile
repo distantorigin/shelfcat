@@ -2,7 +2,7 @@
 # in dist/image. Keep it the same as the last part of the main Dockerfile.
 FROM alpine:3
 ARG TARGETARCH
-RUN adduser -D -u 1000 shelfcat && install -d -o shelfcat -g shelfcat /data
+RUN apk add --no-cache tzdata && adduser -D -u 1000 shelfcat && install -d -o shelfcat -g shelfcat /data
 COPY --chmod=755 shelfcat-${TARGETARCH} /usr/local/bin/shelfcat
 COPY ["LICENSE.txt", "Third-party licenses.txt", "/usr/share/licenses/shelfcat/"]
 USER shelfcat

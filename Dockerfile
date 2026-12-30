@@ -10,7 +10,7 @@ RUN tags="$(grep -v '^#' "$(go list -m -f '{{.Dir}}' github.com/tailscale/tailca
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -tags "$tags" -o /shelfcat ./src
 
 FROM alpine:3
-RUN adduser -D -u 1000 shelfcat && install -d -o shelfcat -g shelfcat /data
+RUN apk add --no-cache tzdata && adduser -D -u 1000 shelfcat && install -d -o shelfcat -g shelfcat /data
 COPY --from=build /shelfcat /usr/local/bin/shelfcat
 USER shelfcat
 # SHELFCAT_SERVICE leaves starting and stopping to Docker.

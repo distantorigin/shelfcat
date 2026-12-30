@@ -20,6 +20,9 @@ services:
     ports:
       - "13390:13390" # Shelfcat's page
       - "13391:13391" # Audiobookshelf apps, once you turn that on
+    # Your time zone, so that listening counts towards the right day.
+    # environment:
+    #   TZ: Europe/London
     volumes:
       - shelfcat:/data # keys, friends and saved places
     extra_hosts:
