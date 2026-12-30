@@ -10,6 +10,7 @@
   const slack = 0.5 // as in play.go
   let settled = false // whether currentTime is a place someone has got to
   let saved = 0
+  let wanted = Number(audio.src.split('#t=')[1]) // where the current file should start
 
   const store = (value) => {
     try {
@@ -69,11 +70,12 @@
   }
 
   const go = (i, at) => {
-    if (i === part && audio.readyState > 0) {
+    if (i === part && audio.readyState > 0 && !audio.error) {
       audio.currentTime = at
     } else {
       settled = false
       part = i
+      wanted = at
       audio.src = `${base}${files[i]}#t=${at}`
     }
     show()
@@ -84,13 +86,35 @@
     go(i, Math.max(0, time - starts[i]))
   }
 
+  // Browsers give up for good once a file stops arriving, and their own play
+  // button then does nothing.
+  const trouble = document.getElementById('trouble')
+  const again = document.getElementById('again')
+  const failed = () => {
+    count(false)
+    if (settled) wanted = audio.currentTime
+    save()
+    trouble.textContent = "This can't be played right now. Whoever has it may have gone offline, or your browser may not support this kind of file."
+    again.hidden = false
+  }
+  audio.addEventListener('error', failed)
+  if (audio.error) failed() // it gave up before this script arrived
+  again.addEventListener('click', () => {
+    trouble.textContent = ''
+    go(part, wanted)
+  })
+
   audio.addEventListener('playing', () => {
+    trouble.textContent = ''
+    if (again === document.activeElement) audio.focus()
+    again.hidden = true
     settled = true
     count(true)
   })
   audio.addEventListener('waiting', () => count(false))
   audio.addEventListener('timeupdate', () => {
     if (!settled) return
+    if (audio.error) wanted = audio.currentTime // some browsers play what they have first
     show()
     if (since) count(true)
     if (Date.now() - reported > 30000) report()
