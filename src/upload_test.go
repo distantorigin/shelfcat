@@ -224,6 +224,29 @@ func TestTwoRecordingsAtOnce(t *testing.T) {
 	}
 }
 
+// Audiobookshelf before 2.38 saves what it has if an upload is cut off, unless
+// it doesn't know where to put it.
+func TestUploadSaysWhereLast(t *testing.T) {
+	t.Parallel()
+	abs := newFakeABS(t)
+	var body []byte
+	abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/api/upload" {
+			body, _ = io.ReadAll(r.Body)
+		}
+		return r.URL.Path == "/api/upload"
+	})
+	var l Library
+	l.Set(&Server{URL: abs.URL, Key: fakeKey})
+	defer l.Set(nil)
+	if err := l.Add(context.Background(), Book{Title: "T"}, []BookFile{{ID: "1", Name: "a.mp3", Size: 7}}, into(t.TempDir(), func(BookFile) io.ReadCloser { return io.NopCloser(strings.NewReader("the end")) })); err != nil {
+		t.Fatal(err)
+	}
+	if file, where := bytes.Index(body, []byte("the end")), bytes.Index(body, []byte(`name="library"`)); file < 0 || where < file {
+		t.Errorf("the file is at %d, the library at %d", file, where)
+	}
+}
+
 // Files that have arrived are kept, for when an upload fails, the friend goes
 // offline or Shelfcat restarts.
 func TestArrivedFilesAreKept(t *testing.T) {

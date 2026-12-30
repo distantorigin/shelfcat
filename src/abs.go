@@ -899,13 +899,6 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 	sent := make(chan error, 1)
 	go func() {
 		err := func() error {
-			for _, kv := range [][2]string{
-				{"title", to.title}, {"author", to.author}, {"series", to.series}, {"library", to.library}, {"folder", to.folder},
-			} {
-				if err := mw.WriteField(kv[0], kv[1]); err != nil {
-					return err
-				}
-			}
 			for i, f := range files {
 				part, err := mw.CreateFormFile(fmt.Sprint(i), f.Name)
 				if err != nil {
@@ -918,6 +911,15 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 				_, err = io.Copy(part, src)
 				src.Close()
 				if err != nil {
+					return err
+				}
+			}
+			// These come last because Audiobookshelf before 2.38 saves what it
+			// has if we stop partway. Without them, it refuses.
+			for _, kv := range [][2]string{
+				{"title", to.title}, {"author", to.author}, {"series", to.series}, {"library", to.library}, {"folder", to.folder},
+			} {
+				if err := mw.WriteField(kv[0], kv[1]); err != nil {
 					return err
 				}
 			}
