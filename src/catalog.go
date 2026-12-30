@@ -499,7 +499,9 @@ type openItem struct {
 	bad   time.Time
 	files map[string]BookFile // by the ID that apps use
 	inos  map[string]string   // and that ID by the source's own
-	at    time.Time
+	// the IDs that apps use for the episodes, in the same order
+	episodeIDs []string
+	at         time.Time
 }
 
 // fileID is the same for the same file, whoever we get it from, so that an
@@ -511,6 +513,24 @@ func (c *catalog) fileID(it *item, f BookFile) string {
 
 func (c *catalog) episodeID(it *item, e Episode) string {
 	return c.id("episode", it.ID+"\x00"+normal(e.Title)+"\x00"+e.Season+"\x00"+e.Number)
+}
+
+// episodeIDs names each episode. Some podcasts give many of them the same title,
+// and then all but the earliest are told apart by when they came out, too.
+func (c *catalog) episodeIDs(it *item, eps []Episode) []string {
+	out, first := make([]string, len(eps)), map[string]int{}
+	for i, e := range eps {
+		out[i] = c.episodeID(it, e)
+		if j, ok := first[out[i]]; !ok || e.Published < eps[j].Published {
+			first[out[i]] = i
+		}
+	}
+	for i, e := range eps {
+		if first[out[i]] != i {
+			out[i] = c.id("episode", out[i]+"\x00"+strconv.FormatInt(e.Published, 10))
+		}
+	}
+	return out
 }
 
 // stepsTo says how many friends a source was passed along by, if we know.
@@ -577,7 +597,8 @@ func (n *Node) openItemFrom(ctx context.Context, it *item, source string) (*open
 	if len(d.Files) == 0 {
 		return nil, errNotFound
 	}
-	o = &openItem{item: it, Details: d, source: source, files: map[string]BookFile{}, inos: map[string]string{}, at: time.Now()}
+	o = &openItem{item: it, Details: d, source: source, files: map[string]BookFile{}, inos: map[string]string{}, at: time.Now(),
+		episodeIDs: c.episodeIDs(it, d.Episodes)}
 	for _, f := range d.Files {
 		ino := c.fileID(it, f)
 		o.files[ino], o.inos[f.ID] = f, ino
@@ -647,10 +668,8 @@ func (o *openItem) ebook() (BookFile, bool) {
 }
 
 func (n *Node) episode(o *openItem, id string) (Episode, bool) {
-	for _, e := range o.Episodes {
-		if n.catalog.episodeID(o.item, e) == id {
-			return e, true
-		}
+	if i := slices.Index(o.episodeIDs, id); i >= 0 {
+		return o.Episodes[i], true
 	}
 	return Episode{}, false
 }

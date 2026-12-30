@@ -107,6 +107,23 @@ func TestManyFilesOfOneName(t *testing.T) {
 
 // ---- Things that look alike ----
 
+func TestEpisodesWithTheSameTitle(t *testing.T) {
+	t.Parallel()
+	n := &Node{catalog: catalog{secret: []byte("s")}}
+	it := &item{ID: "x"}
+	d := &Details{Episodes: []Episode{{Title: "News", File: "3", Published: 3}, {Title: "News", File: "1", Published: 1}, {Title: "News", File: "2", Published: 2}}}
+	o := &openItem{item: it, Details: d, episodeIDs: n.catalog.episodeIDs(it, d.Episodes)}
+	for i, e := range d.Episodes {
+		if got, ok := n.episode(o, o.episodeIDs[i]); !ok || got.File != e.File {
+			t.Errorf("asked for file %s, got %q", e.File, got.File)
+		}
+	}
+	// Saved places refer to the ID that the first has always had.
+	if o.episodeIDs[1] != n.catalog.episodeID(it, d.Episodes[1]) {
+		t.Error("the first episode's ID changed")
+	}
+}
+
 // Someone who pauses for long gives up their place in the queue.
 func TestPausedPlayerLetsGo(t *testing.T) {
 	t.Parallel()

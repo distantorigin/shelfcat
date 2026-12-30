@@ -174,10 +174,13 @@ func (d *player) episodes(n *Node, o *openItem, id string) {
 		d.script.Episode = id
 		d.script.Files = []string{d.File}
 	}
-	eps := slices.Clone(o.Episodes)
-	slices.SortStableFunc(eps, func(a, b Episode) int { return cmp.Compare(b.Published, a.Published) })
-	for _, e := range eps {
-		eid := n.catalog.episodeID(o.item, e)
+	order := make([]int, len(o.Episodes))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(o.Episodes[b].Published, o.Episodes[a].Published) })
+	for _, i := range order {
+		e, eid := o.Episodes[i], o.episodeIDs[i]
 		l := playLink{Title: e.Title, Link: d.link("episode", eid), Now: eid == id}
 		if e.Published > 0 {
 			l.When = time.UnixMilli(e.Published).Format("2 January 2006")

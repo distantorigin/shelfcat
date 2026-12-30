@@ -94,7 +94,7 @@ func (o *openItem) chaptersJSON() []obj {
 func (a *appServer) episodeJSON(o *openItem, e Episode, index int) obj {
 	f := o.file(e.File)
 	return obj{
-		"libraryItemId": o.ID, "podcastId": o.ID, "id": a.n.catalog.episodeID(o.item, e), "oldEpisodeId": nil, "index": index,
+		"libraryItemId": o.ID, "podcastId": o.ID, "id": o.episodeIDs[index-1], "oldEpisodeId": nil, "index": index,
 		"season": e.Season, "episode": e.Number, "episodeType": "full", "title": e.Title, "subtitle": e.Subtitle,
 		"description": e.Description, "enclosure": nil, "guid": nil, "pubDate": nil, "chapters": []any{},
 		"publishedAt": e.Published, "addedAt": e.Published, "updatedAt": e.Published, "duration": f.Seconds, "size": f.Size,
@@ -266,13 +266,12 @@ func (a *appServer) getEpisode(w http.ResponseWriter, r *http.Request, l *Login)
 		a.refuse(w, err)
 		return
 	}
-	for i, e := range o.Episodes {
-		if a.n.catalog.episodeID(o.item, e) == r.PathValue("episode") {
-			send(w, a.episodeJSON(o, e, i+1))
-			return
-		}
+	i := slices.Index(o.episodeIDs, r.PathValue("episode"))
+	if i < 0 {
+		a.refuse(w, errNotFound)
+		return
 	}
-	a.refuse(w, errNotFound)
+	send(w, a.episodeJSON(o, o.Episodes[i], i+1))
 }
 
 func (a *appServer) cover(w http.ResponseWriter, r *http.Request) {
