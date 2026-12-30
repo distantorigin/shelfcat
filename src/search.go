@@ -243,8 +243,11 @@ func (n *Node) resolve(ctx context.Context, friend *Friend, handle string) (t ta
 			t, ok = n.handles.lookupOwn(friend.Theirs, handle, idx, st.ShareWide)
 		}
 		if !ok && !st.NearOnly {
-			lists, _ := n.onward(ctx, friend)
+			lists, complete := n.onward(ctx, friend)
 			t, ok = n.handles.lookupOnward(friend.Theirs, handle, lists)
+			if !ok && !complete {
+				return t, nil, errListsLoading
+			}
 		}
 		switch {
 		case ok:

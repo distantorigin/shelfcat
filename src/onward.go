@@ -38,6 +38,12 @@ type onwardList struct {
 	made  string   // changes when the books do
 }
 
+// firstList is how long a friend's first list can take before we carry on as if
+// it were empty.
+const firstList = time.Minute
+
+var errListsLoading = errors.New("lists to pass along are still loading")
+
 // onward gets what we can pass along to someone, and the names they would
 // have for it all. It waits, but not for long, for lists we don't have yet,
 // and says whether it got them all.
@@ -49,11 +55,13 @@ func (n *Node) onward(ctx context.Context, someone *Friend) (out []onwardList, c
 	n.loadLists(ctx, c.onward, friends, sharedPath)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	complete = true
+	complete = n.checkedAll()
 	for _, f := range friends {
 		switch l := c.onward[f.Name]; {
 		case l == nil: // removed while we waited
-		case l.version == 0:
+		// Friends who all know each other wait for each other's lists, so
+		// someone has to go first.
+		case l.version == 0 && time.Since(l.began) < firstList:
 			complete = false
 		case len(l.books) > 0:
 			out = append(out, onwardList{f, l.books, l.keys, fmt.Sprintf("%s %p %d", f.Theirs, l, l.version)})
@@ -98,7 +106,7 @@ func (n *Node) replyBooks(w http.ResponseWriter, r *http.Request, direct, wide b
 	}
 	if err != nil && len(lists) == 0 {
 		if !complete {
-			err = errors.New("lists to pass along are still loading")
+			err = errListsLoading
 		}
 		n.replyJSON(w, nil, err)
 		return

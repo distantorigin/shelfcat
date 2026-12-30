@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -112,6 +114,37 @@ func TestSlowListIsWaitedForOnce(t *testing.T) {
 	}
 }
 
+// Someone who has just started doesn't know yet what they can pass along, so
+// they mustn't say that a book is gone.
+func TestJustStartedIsNotGone(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	cat, _ := start(t, newDir(t, reg))
+	share(t, cat, newFakeABS(t, fakeBook{"x", "Cat Book", "", "", oneFile([]byte("x")), 0}))
+	setWide(t, true, cat)
+	pair(t, ann, me, "ann", "me")
+	pair(t, ann, cat, "ann", "cat")
+	eventually(t, "the book", 30*time.Second, func() bool { refreshLists(me, ann); return onShelf(me) == "Cat Book" })
+	_, handle, _ := strings.Cut(me.View(t.Context()).items[0].sources[0], "/")
+
+	who := ann.state().Friends[0]
+	ann.mu.Lock()
+	delete(ann.online, "cat") // as at the start, before the first check
+	ann.mu.Unlock()
+	if _, _, err := ann.resolve(t.Context(), who, handle); err == nil || errors.Is(err, errNotFound) {
+		t.Errorf("before knowing who is online: %v", err)
+	}
+	if _, complete := ann.onward(t.Context(), who); complete {
+		t.Error("the list claims to be complete")
+	}
+	ann.setOnline("cat", false)
+	if _, _, err := ann.resolve(t.Context(), who, handle); !errors.Is(err, errNotFound) {
+		t.Errorf("once cat is known to be offline: %v", err)
+	}
+}
+
 // ---- Too much of everything ----
 
 func TestRepliesAreCutShort(t *testing.T) {
@@ -188,6 +221,75 @@ func TestEpisodesWithTheSameTitle(t *testing.T) {
 	// Saved places refer to the ID that the first has always had.
 	if o.episodeIDs[1] != n.catalog.episodeID(it, d.Episodes[1]) {
 		t.Error("the first episode's ID changed")
+	}
+}
+
+// Friends who all know each other, and don't share any further, can't wait for
+// each other's lists forever.
+func TestCircleOfFriendsSettles(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	var all []*Node
+	for range 3 {
+		n, _ := start(t, newDir(t, reg))
+		all = append(all, n)
+	}
+	for i, names := range []string{"ab", "bc", "ca"} {
+		pair(t, all[i], all[(i+1)%3], names[:1], names[1:])
+	}
+	a := all[0]
+	b := a.state().Friends[0]
+	if _, complete := a.onward(t.Context(), b); complete {
+		t.Skip("the lists settled by themselves")
+	}
+	a.catalog.mu.Lock()
+	for _, l := range a.catalog.onward {
+		l.began = time.Now().Add(-firstList)
+	}
+	a.catalog.mu.Unlock()
+	if _, complete := a.onward(t.Context(), b); !complete {
+		t.Error("still waiting after a minute")
+	}
+	if _, _, err := a.resolve(t.Context(), b, "gone"); !errors.Is(err, errNotFound) {
+		t.Errorf("a book that's gone: %v", err)
+	}
+}
+
+// What a friend passes along can be opened while their own library hangs.
+func TestHubWithSlowLibrary(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	hub, _ := start(t, newDir(t, reg))
+	far, _ := start(t, newDir(t, reg))
+	setWide(t, true, hub, far)
+	share(t, far, newFakeABS(t, fakeBook{"x", "Far Book", "", "", oneFile([]byte("x")), 0}))
+	pair(t, hub, me, "hub", "me")
+	pair(t, hub, far, "hub", "far")
+	var it *item
+	eventually(t, "the far book", 30*time.Second, func() bool {
+		it = nil
+		if items := me.View(t.Context()).items; len(items) > 0 {
+			it = items[0]
+			return true
+		}
+		me.catalog.mu.Lock() // look again now
+		for _, l := range me.catalog.lists {
+			l.due = time.Time{}
+		}
+		me.catalog.mu.Unlock()
+		return false
+	})
+	slow := newFakeABS(t)
+	stallBooks(t, slow)
+	share(t, hub, slow)
+	hub.handles.mu.Lock() // as after a restart
+	hub.handles.byFriend = nil
+	hub.handles.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 18*time.Second)
+	defer cancel()
+	if _, err := me.open(ctx, it.sources); err != nil {
+		t.Errorf("opening it: %v", err)
 	}
 }
 

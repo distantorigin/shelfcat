@@ -704,6 +704,13 @@ func (n *Node) setOnline(name string, up bool) {
 	}
 }
 
+// checkedAll reports whether we've found out who is online since we started.
+func (n *Node) checkedAll() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return !slices.ContainsFunc(n.st.Friends, func(f *Friend) bool { _, ok := n.online[f.Name]; return !ok })
+}
+
 func (n *Node) checkNow() {
 	select {
 	case n.recheck <- struct{}{}:
