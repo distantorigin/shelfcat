@@ -731,7 +731,7 @@ func findABS(ctx context.Context, service, container bool) string {
 
 func bookFromForm(r *http.Request) Book {
 	f := r.PostFormValue
-	b := Book{Title: f("title"), Author: f("author"), Narrator: f("narrator"), Series: f("series"), Podcast: f("podcast") != ""}
+	b := Book{Title: f("title"), Subtitle: f("subtitle"), Author: f("author"), Narrator: f("narrator"), Series: f("series"), Podcast: f("podcast") != ""}
 	b.Episodes, _ = strconv.Atoi(f("episodes"))
 	b.Seconds, _ = strconv.ParseFloat(f("seconds"), 64)
 	b.Ebook = f("ebook")

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,7 +67,7 @@ func TestUploadStartsWhenAllIsHere(t *testing.T) {
 	close(release)
 	eventually(t, "the book", 10*time.Second, func() bool { return !tr.Active() })
 	u := mine.uploaded()
-	if len(u) != 1 || len(u[0].files) != 2 {
+	if len(u) != 1 || len(u[0].files) != 2 || fmt.Sprint(u[0].about["nrt"], u[0].about["aut"], u[0].about["title"]) != "[Bo Day] [Jane Austen] [Emma]" {
 		t.Errorf("uploaded %v", u)
 	}
 	if left, err := os.ReadDir(me.incoming()); err != nil || len(left) > 0 {
@@ -186,6 +187,15 @@ func TestEarlyOK(t *testing.T) {
 	err := l.Add(context.Background(), Book{Title: "T"}, []BookFile{{ID: "1", Name: "a.mp3", Size: int64(len(data))}}, into(t.TempDir(), func(BookFile) io.ReadCloser { return io.NopCloser(bytes.NewReader(data)) }))
 	if err == nil || !read.Load() {
 		t.Errorf("read %v, %v", read.Load(), err)
+	}
+}
+
+func TestAboutABook(t *testing.T) {
+	t.Parallel()
+	b := Book{Title: `A "B" <C> & D`, Subtitle: "It's", Author: "Ann Lee, Bo Day", Narrator: "Cy", Series: "S & T #1.5, Other #2"}
+	want := map[string][]string{"title": {b.Title}, "subtitle": {b.Subtitle}, "aut": {"Ann Lee", "Bo Day"}, "nrt": {"Cy"}, "calibre:series": {"S & T"}, "calibre:series_index": {"1.5"}}
+	if got := readOPF(t, about(&b)); !reflect.DeepEqual(got, want) {
+		t.Errorf("%v\n%s", got, about(&b))
 	}
 }
 

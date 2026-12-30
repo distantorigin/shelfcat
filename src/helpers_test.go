@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"maps"
 	"net/http"
@@ -61,6 +62,38 @@ func newDir(t testing.TB, reg *tailcfg.DERPRegion) string {
 
 // ---- A pretend Audiobookshelf ----
 
+// readOPF reads a metadata.opf as Audiobookshelf does.
+func readOPF(t testing.TB, data []byte) map[string][]string {
+	if len(data) == 0 {
+		return nil
+	}
+	var v struct {
+		Metadata struct {
+			Title    string `xml:"title"`
+			Subtitle string `xml:"subtitle"`
+			Creators []struct {
+				Role string `xml:"role,attr"`
+				Name string `xml:",chardata"`
+			} `xml:"creator"`
+			Meta []struct {
+				Name    string `xml:"name,attr"`
+				Content string `xml:"content,attr"`
+			} `xml:"meta"`
+		} `xml:"metadata"`
+	}
+	if err := xml.Unmarshal(data, &v); err != nil {
+		t.Errorf("metadata.opf: %v", err)
+	}
+	out := map[string][]string{"title": {v.Metadata.Title}, "subtitle": {v.Metadata.Subtitle}}
+	for _, c := range v.Metadata.Creators {
+		out[c.Role] = append(out[c.Role], c.Name)
+	}
+	for _, m := range v.Metadata.Meta {
+		out[m.Name] = append(out[m.Name], m.Content)
+	}
+	return out
+}
+
 // into is where a book arrives in tests of Library.Add.
 func into(dir string, open func(BookFile) io.ReadCloser) arriving {
 	return arriving{dir, "ann/x", func(f BookFile, _ int64) io.ReadCloser { return open(f) }, func(int64, int64) {}}
@@ -75,6 +108,7 @@ type fakeBook struct {
 type upload struct {
 	fields map[string]string
 	files  map[string][]byte
+	about  map[string][]string // what's in metadata.opf
 }
 
 type fakeABS struct {
@@ -209,7 +243,7 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		u := upload{map[string]string{}, map[string][]byte{}}
+		u := upload{map[string]string{}, map[string][]byte{}, nil}
 		for k, v := range r.MultipartForm.Value {
 			u.fields[k] = v[0]
 		}
@@ -218,6 +252,8 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 			u.files[fhs[0].Filename], _ = io.ReadAll(f)
 			f.Close()
 		}
+		u.about = readOPF(t, u.files["metadata.opf"])
+		delete(u.files, "metadata.opf")
 		a.mu.Lock()
 		a.uploads = append(a.uploads, u)
 		a.mu.Unlock()

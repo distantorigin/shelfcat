@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -899,6 +900,15 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 	sent := make(chan error, 1)
 	go func() {
 		err := func() error {
+			if !b.Podcast {
+				part, err := mw.CreateFormFile("about", "metadata.opf")
+				if err != nil {
+					return err
+				}
+				if _, err := part.Write(about(&b)); err != nil {
+					return err
+				}
+			}
 			for i, f := range files {
 				part, err := mw.CreateFormFile(fmt.Sprint(i), f.Name)
 				if err != nil {
@@ -980,6 +990,38 @@ func uploadNames(files []BookFile) []BookFile {
 		files[i].Name = strings.Join(strings.Fields(norm.NFC.String(files[i].Name)), " ")
 	}
 	return cleanFiles(files)
+}
+
+// about is a metadata.opf for Audiobookshelf. It would otherwise go by the tags
+// in the files, which may differ, and then people would lose their place because
+// it looks like another book. A metadata.json would undo corrections that people
+// make in Audiobookshelf whenever it scans the book again.
+func about(b *Book) []byte {
+	var o bytes.Buffer
+	text := func(before, s, after string) {
+		if s != "" {
+			o.WriteString(before)
+			xml.EscapeText(&o, []byte(s))
+			o.WriteString(after + "\n")
+		}
+	}
+	o.WriteString(xml.Header + `<package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+`)
+	text("<dc:title>", b.Title, "</dc:title>")
+	text("<dc:subtitle>", b.Subtitle, "</dc:subtitle>")
+	for _, name := range strings.Split(b.Author, ", ") {
+		text(`<dc:creator opf:role="aut">`, name, "</dc:creator>")
+	}
+	for _, name := range strings.Split(b.Narrator, ", ") {
+		text(`<dc:creator opf:role="nrt">`, name, "</dc:creator>")
+	}
+	first, _, _ := strings.Cut(b.Series, ", ")
+	series := seriesName(first)
+	text(`<meta name="calibre:series" content="`, series, `"/>`)
+	text(`<meta name="calibre:series_index" content="`, strings.TrimPrefix(first[len(series):], " #"), `"/>`)
+	o.WriteString("</metadata>\n</package>\n")
+	return o.Bytes()
 }
 
 // sentTo says whether all of the book was sent before, but perhaps not saved, and
