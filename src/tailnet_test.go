@@ -124,16 +124,23 @@ func TestTailscale(t *testing.T) {
 	wg.Wait()
 	want(t, "the address for apps", s.get(t, "/apps"), "Anywhere, on devices with your Tailscale", host+":13391")
 
-	// Disconnecting through Tailscale would cut off its own reply.
-	r, _ := http.NewRequest("GET", "/", nil)
-	for h, over := range map[string]bool{"shelfcat": true, "shelfcat.example.ts.net": true, "shelfcat-1.example.ts.net": true, ip4.String(): true, "localhost:13390": false, "192.168.1.5:13390": false} {
-		if r.Host = h; s.tail.isHost(r) != over {
-			t.Errorf("%s counted wrongly", h)
+	// Disconnecting through Tailscale would cut off its own reply. Anywhere
+	// else it works, whatever name people use for us.
+	disconnect := func(c *http.Client, at string) string {
+		req, _ := http.NewRequest("POST", at+"/tailscale", strings.NewReader(url.Values{"do": {"disconnect"}, "token": {*s.pageToken.Load()}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(s.cookie(n.state().Page))
+		req.Host = "shelfcat.home.lan"
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
 		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return string(b)
 	}
-
-	_, b = s.post(t, "/tailscale", url.Values{"do": {"disconnect"}})
-	want(t, "disconnecting", string(b), "Disconnected from Tailscale", "Connect to Tailscale")
+	want(t, "disconnecting over Tailscale", disconnect(phone, "http://"+ip4.String()), "open this page without Tailscale")
+	want(t, "disconnecting", disconnect(http.DefaultClient, strings.TrimSuffix(s.url(), "/")), "Disconnected from Tailscale", "Connect to Tailscale")
 	if _, err := os.Stat(filepath.Join(n.dir, "tailscale")); !os.IsNotExist(err) || n.state().Tailnet {
 		t.Errorf("something is left: %v", err)
 	}

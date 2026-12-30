@@ -34,6 +34,9 @@ type tailnet struct {
 	closed bool
 }
 
+// overTailnet marks requests that came to us over Tailscale.
+type overTailnet struct{}
+
 type tailnetStatus struct {
 	On      bool
 	SignIn  string // where to sign in, if that's needed
@@ -65,7 +68,10 @@ func (t *tailnet) start() (err error) {
 		}
 		n.apps.ServeHTTP(w, r)
 	})
-	for port, h := range map[int]http.Handler{80: t.s, appsPort: apps} {
+	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.s.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), overTailnet{}, true)))
+	})
+	for port, h := range map[int]http.Handler{80: page, appsPort: apps} {
 		ln, err := ts.Listen("tcp", fmt.Sprintf(":%d", port))
 		if err != nil {
 			ts.Close()
@@ -197,7 +203,7 @@ func (s *web) changeTailnet(w http.ResponseWriter, r *http.Request) {
 		err = s.tail.connect(r.Context())
 	case "disconnect":
 		// The reply may have to get out through what we're about to close.
-		if s.tail.isHost(r) {
+		if r.Context().Value(overTailnet{}) != nil {
 			err = errors.New("open this page without Tailscale to disconnect from it")
 			break
 		}
@@ -209,19 +215,4 @@ func (s *web) changeTailnet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.settingsPage(w, r, notice, "")
-}
-
-// isHost says whether a request came to us over Tailscale.
-func (t *tailnet) isHost(r *http.Request) bool {
-	host := hostOf(r)
-	if host == tailnetHost {
-		return true
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.ts == nil {
-		return false
-	}
-	v4, v6 := t.ts.TailscaleIPs()
-	return host == v4.String() || host == v6.String() || strings.HasPrefix(host, tailnetHost+".") || strings.HasPrefix(host, tailnetHost+"-")
 }
