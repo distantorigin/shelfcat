@@ -74,8 +74,8 @@ type Node struct {
 
 // nodeOptions are only changed by tests.
 type nodeOptions struct {
-	// relayWorks reports whether our relay can still be used.
-	relayWorks func(context.Context, *tailcfg.DERPRegion) bool
+	// relayNow looks up our relay again. If it's gone, it returns nil.
+	relayNow func(context.Context, *tailcfg.DERPRegion) *tailcfg.DERPRegion
 	// fallback replaces a relay that is gone. If nil, the nearest is used.
 	fallback *tailcfg.DERPRegion
 	appsAddr string
@@ -120,13 +120,15 @@ func startNode(dir string, logf logger.Logf, opt nodeOptions) (*Node, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	if opt.relayWorks == nil {
-		opt.relayWorks = relayWorks
+	if opt.relayNow == nil {
+		opt.relayNow = relayNow
 	}
-	if st.Region != nil && !opt.relayWorks(ctx, st.Region) {
-		// Friends learn our new address when we next contact them.
-		logf("our relay is gone; choosing another")
-		st.Region = opt.fallback
+	if st.Region != nil {
+		if st.Region = opt.relayNow(ctx, st.Region); st.Region == nil {
+			// Friends learn our new address when we next contact them.
+			logf("our relay is gone; choosing another")
+			st.Region = opt.fallback
+		}
 	}
 
 	n.ctx, n.cancel = context.WithCancel(context.Background())
@@ -185,15 +187,35 @@ func tunnelServer(h http.HandlerFunc) *http.Server {
 	}
 }
 
-// relayWorks checks that a relay we chose earlier still exists. If the
-// internet itself seems down, it says yes, so we don't move for no reason.
-func relayWorks(ctx context.Context, r *tailcfg.DERPRegion) bool {
+// relayNow looks up a relay we chose earlier, as its IP address may have
+// changed. It returns nil only if the relay is gone for good. If two friends
+// both moved to another, neither could find the other again, so one that is
+// only down for now has to be waited for.
+func relayNow(ctx context.Context, r *tailcfg.DERPRegion) *tailcfg.DERPRegion {
+	for _, node := range r.Nodes {
+		if node.InsecureForTests || node.HostName == "" {
+			return r
+		}
+	}
+	mctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	public, err := tailcat.FetchDERPMap(mctx)
+	if err != nil {
+		return r // perhaps the internet itself is down
+	}
+	if now := listedRelay(r, public); now != nil {
+		return now
+	}
+	if relayAnswers(ctx, r) {
+		return r
+	}
+	return nil
+}
+
+func relayAnswers(ctx context.Context, r *tailcfg.DERPRegion) bool {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	for _, node := range r.Nodes {
-		if node.InsecureForTests || node.HostName == "" {
-			return true
-		}
 		host := node.HostName
 		if node.DERPPort > 0 {
 			host = net.JoinHostPort(host, fmt.Sprint(node.DERPPort))
@@ -209,10 +231,7 @@ func relayWorks(ctx context.Context, r *tailcfg.DERPRegion) bool {
 			}
 		}
 	}
-	mctx, mcancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer mcancel()
-	_, err := tailcat.FetchDERPMap(mctx)
-	return err != nil
+	return false
 }
 
 func (n *Node) Close() {

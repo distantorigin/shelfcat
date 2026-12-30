@@ -163,7 +163,7 @@ func (n *Node) keepDirect(source string, l *directLink) {
 	k := key.NewNode()
 	in, err := n.introduce(ctx, name, id, k.Public())
 	if err == nil {
-		err = n.checkRelay(ctx, in.Addr)
+		in.Addr, err = n.checkRelay(ctx, in.Addr)
 	}
 	if err != nil {
 		n.logf("not connecting directly: %v", err)
@@ -204,28 +204,51 @@ func (n *Node) endDirects(friend string) {
 
 // checkRelay makes sure that an address from a stranger uses our own relay or
 // a public one. Otherwise they could have us connect to anything, such as a
-// device on our own network.
-func (n *Node) checkRelay(ctx context.Context, addr tailcat.Addr) error {
+// device on our own network. It returns the address with the IP addresses that
+// the relay has now.
+func (n *Node) checkRelay(ctx context.Context, addr tailcat.Addr) (tailcat.Addr, error) {
 	ci, err := tailcat.ParseAddr(addr)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(ci.Region) != 1 {
-		return errors.New("an address without a relay")
+		return "", errors.New("an address without a relay")
 	}
 	if ours := n.state().Region; ours != nil && relaysIn(ci.Region[0], ours) {
-		return nil
+		return addr, nil
 	}
 	public, err := tailcat.FetchDERPMap(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
-	for _, r := range public.Regions {
-		if relaysIn(ci.Region[0], r) {
-			return nil
+	now := listedRelay(ci.Region[0], public)
+	if now == nil {
+		return "", errors.New("an address with a relay we don't know")
+	}
+	ci.Region[0] = now
+	return ci.Addr(), nil
+}
+
+// listedRelay finds a relay in the public list by its name, and returns it with
+// its current IP addresses, or nil if it isn't there.
+func listedRelay(r *tailcfg.DERPRegion, public *tailcfg.DERPMap) *tailcfg.DERPRegion {
+	for _, region := range public.Regions {
+		now := *r
+		now.Nodes = nil
+		for _, x := range r.Nodes {
+			for _, y := range region.Nodes {
+				if x.HostName == y.HostName && x.CertName == y.CertName && x.DERPPort == y.DERPPort && x.STUNPort == y.STUNPort && x.InsecureForTests == y.InsecureForTests {
+					node := *x
+					node.IPv4, node.IPv6 = y.IPv4, y.IPv6
+					now.Nodes = append(now.Nodes, &node)
+				}
+			}
+		}
+		if len(now.Nodes) > 0 {
+			return &now
 		}
 	}
-	return errors.New("an address with a relay we don't know")
+	return nil
 }
 
 // relaysIn says whether all the relays in a are also in b. An address may

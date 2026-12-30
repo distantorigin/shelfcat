@@ -221,6 +221,17 @@ func TestStrangersRelay(t *testing.T) {
 	if relaysIn(&tailcfg.DERPRegion{}, ours) {
 		t.Error("no relay at all")
 	}
+
+	// A public relay is known by its name, and may have moved.
+	public := &tailcfg.DERPMap{Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{1: ours}}
+	old := &tailcfg.DERPRegion{RegionID: 1, Nodes: []*tailcfg.DERPNode{{HostName: "relay.example.com", IPv4: "192.168.1.1"}}}
+	if now := listedRelay(old, public); now == nil || now.Nodes[0].IPv4 != "192.0.2.1" || old.Nodes[0].IPv4 != "192.168.1.1" {
+		t.Errorf("found %+v", now)
+	}
+	old.Nodes[0].HostName = "router.local"
+	if now := listedRelay(old, public); now != nil {
+		t.Errorf("found %+v", now)
+	}
 }
 
 func FuzzIntroduction(f *testing.F) {

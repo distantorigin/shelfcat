@@ -465,8 +465,8 @@ func TestMovesWhenRelayIsGone(t *testing.T) {
 	before := a.srv.TailcatAddr()
 	a.Close()
 	a, err = startNode(dir, quiet, nodeOptions{
-		relayWorks: func(context.Context, *tailcfg.DERPRegion) bool { return false },
-		fallback:   next,
+		relayNow: func(context.Context, *tailcfg.DERPRegion) *tailcfg.DERPRegion { return nil },
+		fallback: next,
 	})
 	if err != nil {
 		t.Fatal(err)
