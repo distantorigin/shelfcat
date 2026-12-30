@@ -44,6 +44,7 @@ type Progress struct {
 	// moved here since, someone discarded it there.
 	Synced   int64  `json:",omitempty"`
 	SyncedAs string `json:",omitempty"`
+	There    int64  `json:",omitempty"` // when it changed, according to Audiobookshelf
 }
 
 func progressKey(item, episode string) string {
@@ -517,14 +518,25 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		LastUpdate, StartedAt    int64
 		FinishedAt               int64
 	}
-	var me struct {
-		Username      string
-		MediaProgress []absProgress
+	fetch := func() (name string, places map[string]absProgress, err error) {
+		var me struct {
+			Username      string
+			MediaProgress []absProgress
+		}
+		err = srv.getJSON(ctx, "/api/me", &me)
+		places = map[string]absProgress{}
+		for _, p := range me.MediaProgress {
+			if p.EpisodeID == "" {
+				places[p.LibraryItemID] = p
+			}
+		}
+		return me.Username, places, err
 	}
-	if err := srv.getJSON(ctx, "/api/me", &me); err != nil {
+	name, theirs, err := fetch()
+	if err != nil {
 		return err
 	}
-	login := n.state().Apps.byName(me.Username)
+	login := n.state().Apps.byName(name)
 	if login == nil {
 		return nil
 	}
@@ -533,12 +545,6 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 	for _, b := range idx.books {
 		if !b.Podcast {
 			own[n.catalog.id("item", itemKey(&b))] = b
-		}
-	}
-	theirs := map[string]absProgress{}
-	for _, p := range me.MediaProgress {
-		if p.EpisodeID == "" {
-			theirs[p.LibraryItemID] = p
 		}
 	}
 	type pushed struct {
@@ -560,12 +566,23 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 				dropped = false
 				n.places.dirty = true
 			}
+			// Which side is newer. Audiobookshelf's clock may be wrong, and 3.0.1
+			// gets times wrong in American time zones, so times are only compared
+			// if both sides changed, or if we don't know what changed.
+			pull := there.LastUpdate > 0 && (here == nil || there.LastUpdate > here.Updated+slack)
+			push := here != nil && here.Updated > there.LastUpdate && (here.Updated != here.Synced || here.SyncedAs != b.ID)
+			if here != nil && here.There > 0 && here.SyncedAs == b.ID && there.LastUpdate > 0 {
+				ours, others := here.Updated != here.Synced, there.LastUpdate != here.There
+				if !ours || !others {
+					pull, push = others, ours
+				}
+			}
 			switch {
 			case dropped:
 				drops = append(drops, there.ID)
 			case here != nil && there.LastUpdate == 0 && here.SyncedAs == b.ID && here.Updated == here.Synced:
 				gone[id] = b.ID
-			case there.LastUpdate > 0 && (here == nil || there.LastUpdate > here.Updated+slack):
+			case pull:
 				p := Progress{Item: id, Book: b}
 				if here != nil {
 					p = *here
@@ -574,19 +591,24 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 					p.Hidden = false // as when it changes here
 				}
 				p.Duration, p.Current, p.Finished = there.Duration, there.CurrentTime, there.IsFinished
-				p.Updated, p.Started, p.Ended = there.LastUpdate, there.StartedAt, there.FinishedAt
+				// It's newer than ours, whatever the clock there says.
+				p.Updated = min(max(there.LastUpdate, p.Updated+1), time.Now().UnixMilli()-1) // so that the next move here is later
+				p.Started, p.Ended = cmp.Or(p.Started, there.StartedAt), there.FinishedAt
 				p.Part = 0
 				if p.Finished {
 					p.Part = 1
 				} else if p.Duration > 0 {
 					p.Part = min(p.Current/p.Duration, 1)
 				}
-				p.Synced, p.SyncedAs = p.Updated, b.ID
+				p.Synced, p.SyncedAs, p.There = p.Updated, b.ID, there.LastUpdate
 				r.Progress[id] = &p
 				n.places.dirty = true
 				pulled = append(pulled, p.forApps(login.ID))
-			case here != nil && here.Updated > there.LastUpdate+slack && (here.Current > 0 || here.Finished):
+			case push && (here.Current > 0 || here.Finished || there.LastUpdate > 0):
 				pushes = append(pushes, pushed{b.ID, *here, there})
+			case here != nil && here.SyncedAs == b.ID && here.Updated == here.Synced && here.There != there.LastUpdate:
+				here.There = there.LastUpdate // from before we kept this
+				n.places.dirty = true
 			}
 		}
 	})
@@ -638,11 +660,24 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		}
 		n.places.with(login.ID, func(r *Listener) {
 			if p := r.Progress[u.p.Item]; p != nil {
-				p.Synced, p.SyncedAs = u.p.Updated, u.id
+				p.Synced, p.SyncedAs, p.There = u.p.Updated, u.id, 0
 				n.places.dirty = true
 			}
 		})
 	}
+	if len(pushes) == 0 {
+		return nil
+	}
+	if _, theirs, err = fetch(); err != nil { // to see what times it gave them
+		return err
+	}
+	n.places.with(login.ID, func(r *Listener) {
+		for _, u := range pushes {
+			if p, there := r.Progress[u.p.Item], theirs[u.id]; p != nil && there.CurrentTime == u.p.Current && there.IsFinished == u.p.Finished {
+				p.There = there.LastUpdate
+			}
+		}
+	})
 	return nil
 }
 
