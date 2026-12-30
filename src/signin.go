@@ -173,6 +173,7 @@ func (s *web) setup(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "setup", page{Title: "Welcome", Out: true, Error: err.Error(), Token: s.setupToken, Data: signInForm{Name: r.PostFormValue("name")}})
 		return
 	}
+	s.newPageToken()
 	s.setCookie(w, r, p)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -260,11 +261,16 @@ func (s *web) changeLogin(w http.ResponseWriter, r *http.Request) {
 
 // forgetLogin makes the page ask for a new username and password.
 func (s *web) forgetLogin() error {
-	s.newPageToken()
+	defer s.newPageToken()
 	return s.n.update(func(st *State) error { st.Page = nil; return nil })
 }
 
+// newPageToken makes a token for the current login. It's the same after a
+// restart, so that pages that are still open keep working.
 func (s *web) newPageToken() {
 	t := rand.Text()
+	if p := s.n.state().Page; p != nil {
+		t = s.signature(p, "page token") // never a cookie's, which has a number here
+	}
 	s.pageToken.Store(&t)
 }

@@ -450,3 +450,21 @@ func TestFailedJoinKeepsCode(t *testing.T) {
 		t.Error("the code stayed")
 	}
 }
+
+// Pages that were open during a restart still work, until the login changes.
+func TestPageTokenLastsAsLongAsLogin(t *testing.T) {
+	t.Parallel()
+	_, s := start(t, newDir(t, testRelay(t)))
+	token := func() string { return *s.pageToken.Load() }
+	before := token()
+	s.newPageToken() // as after a restart
+	if token() != before {
+		t.Error("a restart changed it")
+	}
+	if err := s.forgetLogin(); err != nil {
+		t.Fatal(err)
+	}
+	if token() == before {
+		t.Error("it outlived the login")
+	}
+}
