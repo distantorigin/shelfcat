@@ -92,6 +92,7 @@ type heard struct {
 	ID, Title, Author string
 	Seconds           float64
 	Kept              bool `json:",omitempty"` // we've seen to it being in our own library
+	Rest              bool `json:",omitempty"` // the app only sends what it hadn't reported while streaming
 }
 
 // listeners is saved to listening.json.

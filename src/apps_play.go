@@ -243,7 +243,13 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 	if s.UpdatedAt <= 0 || at.After(time.Now()) {
 		at = time.Now()
 	}
-	newer := !had || old.Updated <= at.UnixMilli()
+	newer := old.Updated <= at.UnixMilli()
+	if !had {
+		// If it was sent before, the place has been discarded since.
+		a.n.places.with(l.ID, func(rec *Listener) {
+			newer = !slices.ContainsFunc(rec.Offline, func(h heard) bool { return h.ID == s.ID && h.Seconds >= clampSeconds(s.TimeListening) })
+		})
+	}
 	if newer {
 		u := progressUpdate{CurrentTime: &s.CurrentTime, Duration: &s.Duration, LastUpdate: millis(at.UnixMilli()), StartedAt: s.StartedAt}
 		title := ""
@@ -256,14 +262,23 @@ func (a *appServer) syncOffline(ctx context.Context, l *Login, s offlineSession)
 	a.n.places.change(l.ID, func(rec *Listener) {
 		total := clampSeconds(s.TimeListening)
 		i := slices.IndexFunc(rec.Offline, func(h heard) bool { return h.ID == s.ID })
-		before := 0.0
-		if i >= 0 {
-			before = rec.Offline[i].Seconds
-			rec.Offline[i].Seconds = max(before, total)
-		} else {
-			rec.Offline = append(rec.Offline, heard{ID: shorten(s.ID, 100), Seconds: total})
-			rec.Offline = rec.Offline[max(0, len(rec.Offline)-500):]
+		// It may have been streamed whenever there was a connection. Android then
+		// sends all of the time, and the iPhone app only the rest.
+		known := 0.0
+		if j := slices.IndexFunc(rec.Sessions, func(o *sitting) bool { return o.ID == s.ID }); j >= 0 {
+			known = rec.Sessions[j].Seconds
 		}
+		if i < 0 {
+			rec.Offline = append(rec.Offline, heard{ID: shorten(s.ID, 100), Rest: total < known || known > 0 && s.MediaPlayer == "AVPlayer"})
+			rec.Offline = rec.Offline[max(0, len(rec.Offline)-500):]
+			i = len(rec.Offline) - 1
+		}
+		o := &rec.Offline[i]
+		before := o.Seconds
+		if !o.Rest {
+			before = max(before, known)
+		}
+		o.Seconds = max(o.Seconds, total)
 		sat := sitting{ID: shorten(s.ID, 100), Episode: s.EpisodeID, Duration: clampSeconds(s.Duration), From: clampSeconds(s.StartTime), To: clampSeconds(s.CurrentTime), Started: int64(s.StartedAt)}
 		if s.EpisodeID != "" {
 			sat.EpTitle = shorten(s.DisplayTitle, 500)

@@ -221,6 +221,99 @@ func TestPlacesEndUpTheSame(t *testing.T) {
 	}
 }
 
+func TestListeningOffline(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	share(t, ann, newFakeABS(t, fakeBook{"a", "Emma", "", "", oneFile([]byte("x")), 0}, fakeBook{"b", "Other", "", "", oneFile([]byte("x")), 0}))
+	pair(t, ann, me, "ann", "me")
+	p := newPhone(t, me, "Sam")
+	id, other := p.item("emma"), p.item("other")
+	now := float64(time.Now().UnixMilli())
+	session := func(sid, item string, at, listened, updated float64) obj {
+		return obj{"id": sid, "libraryItemId": item, "currentTime": at, "timeListening": listened, "duration": 600, "startedAt": updated - 50000.25, "updatedAt": updated}
+	}
+	heard := func() (s float64) {
+		me.places.with(p.id, func(r *Listener) { s = r.Books[id].Seconds })
+		return s
+	}
+
+	// The iPhone app's times have fractions.
+	if c := p.status("POST", "/api/session/local", session("s1", id, 40, 10, now-1000.5)); c != 200 {
+		t.Errorf("from an iPhone: %d", c)
+	}
+
+	// Streaming that lost its connection comes again as a saved session.
+	s := p.json("POST", "/api/items/"+id+"/play", obj{})
+	p.status("POST", "/api/session/"+s["id"].(string)+"/sync", obj{"currentTime": 80, "timeListened": 40})
+	p.json("POST", "/api/session/local-all", obj{"sessions": []obj{session(s["id"].(string), id, 90, 50, now)}})
+	if heard() != 60 {
+		t.Errorf("heard %v seconds, not 60", heard())
+	}
+
+	// The iPhone app sends only what it hadn't reported yet.
+	s = p.json("POST", "/api/items/"+id+"/play", obj{})
+	p.status("POST", "/api/session/"+s["id"].(string)+"/sync", obj{"currentTime": 92, "timeListened": 20})
+	for range 2 {
+		p.json("POST", "/api/session/local-all", obj{"sessions": []obj{session(s["id"].(string), id, 95, 5, now)}})
+	}
+	if heard() != 85 {
+		t.Errorf("heard %v seconds, not 85", heard())
+	}
+
+	// It may even be more than was reported.
+	s = p.json("POST", "/api/items/"+id+"/play", obj{})
+	p.status("POST", "/api/session/"+s["id"].(string)+"/sync", obj{"currentTime": 92, "timeListened": 10})
+	rest := session(s["id"].(string), id, 95, 15, now)
+	rest["mediaPlayer"] = "AVPlayer"
+	p.json("POST", "/api/session/local-all", obj{"sessions": []obj{rest}})
+	if heard() != 110 {
+		t.Errorf("heard %v seconds, not 110", heard())
+	}
+
+	// Android counts everything, however often the connection was lost.
+	s = p.json("POST", "/api/items/"+id+"/play", obj{})
+	for i := range 2 {
+		p.status("POST", "/api/session/"+s["id"].(string)+"/sync", obj{"currentTime": 95, "timeListened": 10})
+		p.json("POST", "/api/session/local-all", obj{"sessions": []obj{session(s["id"].(string), id, 95, float64(11*(i+1)), now)}})
+	}
+	if heard() != 132 {
+		t.Errorf("heard %v seconds, not 132", heard())
+	}
+
+	// Apps delete what they send unless we refuse all of it.
+	me.setOnline("ann", false)
+	both := obj{"sessions": []obj{session("s3", id, 95, 5, now), session("s4", other, 30, 5, now)}}
+	for range 2 {
+		if c := p.status("POST", "/api/session/local-all", both); c != 503 {
+			t.Errorf("with ann offline: %d", c)
+		}
+	}
+	if heard() != 137 {
+		t.Errorf("heard %v seconds, not 137", heard())
+	}
+	if c := p.status("POST", "/api/session/local-all", obj{"sessions": []obj{session("s5", "gone", 30, 5, now-40*24*3600*1000)}}); c != 200 {
+		t.Errorf("an old session of a book that's gone: %d", c)
+	}
+	me.setOnline("ann", true)
+	if c := p.status("POST", "/api/session/local-all", both); c != 200 {
+		t.Errorf("with ann back: %d", c)
+	}
+	if v := p.json("GET", "/api/me/progress/"+other, nil); v["currentTime"] != 30.0 {
+		t.Errorf("the first place in a book: %v", v)
+	}
+
+	// Sending a session again doesn't bring back a discarded place.
+	if c := p.status("DELETE", "/api/me/progress/"+id, nil); c != 200 {
+		t.Fatal(c)
+	}
+	p.status("POST", "/api/session/local", session("s1", id, 40, 10, now-1000.5))
+	if c := p.status("GET", "/api/me/progress/"+id, nil); c != 404 {
+		t.Errorf("the place came back: %d", c)
+	}
+}
+
 // Deleting a book from Audiobookshelf isn't discarding the place.
 func TestDeletedBookKeepsPlace(t *testing.T) {
 	t.Parallel()
