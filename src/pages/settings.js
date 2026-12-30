@@ -84,6 +84,9 @@
           const text = (await r.text()).trim()
           if (r.ok) {
             saved = now
+            // Tells Shelfcat what this page showed, so that it knows what changed.
+            const was = form.elements.namedItem('was')
+            if (was) was.value = controls.filter((c, i) => now[i] === true).map((c) => c.name).join(' ')
             say(text)
             return
           }

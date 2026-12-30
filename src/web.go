@@ -662,9 +662,19 @@ func (s *web) changeApps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *web) savePrivacy(w http.ResponseWriter, r *http.Request) {
-	on := func(name string) bool { return r.PostFormValue(name) != "" }
-	reach := Reach{SeeWide: on("seewide"), ShareWide: on("sharewide"), ClosedStacks: on("closedstacks"), Direct: on("direct"), HideIP: on("hideip")}
-	changed := reach.HideIP != s.n.state().HideIP
+	st, was := s.n.state(), strings.Fields(r.PostFormValue("was"))
+	on := func(name string, now bool) bool {
+		on := r.PostFormValue(name) != ""
+		if r.PostForm.Has("was") && on == slices.Contains(was, name) {
+			return now // it wasn't changed here, but may have been in another tab
+		}
+		return on
+	}
+	reach := Reach{
+		SeeWide: on("seewide", !st.NearOnly), ShareWide: on("sharewide", st.ShareWide), ClosedStacks: on("closedstacks", st.ClosedStacks),
+		Direct: on("direct", st.Direct), HideIP: on("hideip", st.HideIP),
+	}
+	changed := reach.HideIP != st.HideIP
 	if err := s.n.SetReach(reach); err != nil {
 		s.applied(w, r, "", err)
 		return

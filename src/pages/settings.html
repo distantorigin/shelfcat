@@ -48,7 +48,8 @@
 
 <section id="privacy">
 <h2>Privacy</h2>
-<form method="post" action="/privacy" data-auto><input type="hidden" name="token" value="{{$token}}">
+<form method="post" action="/privacy" autocomplete="off" data-auto><input type="hidden" name="token" value="{{$token}}">
+<input type="hidden" name="was" value="{{if .SeeWide}}seewide {{end}}{{if .ShareWide}}sharewide {{end}}{{if .ClosedStacks}}closedstacks {{end}}{{if .Direct}}direct {{end}}{{if .HideIP}}hideip{{end}}">
 <div class="check"><input type="checkbox" id="seewide" name="seewide" value="1" aria-describedby="seehelp"{{if .SeeWide}} checked{{end}}><label for="seewide">See books from people beyond my friends</label></div>
 <p id="seehelp">Finds books from friends of friends, and further, if they chose to share them. Shelfcat also passes other people's books along between your friends, which uses some of your internet connection.</p>
 <div class="check"><input type="checkbox" id="sharewide" name="sharewide" value="1" aria-describedby="sharehelp"{{if .ShareWide}} checked{{end}}><label for="sharewide">Share my books with people beyond my friends</label></div>

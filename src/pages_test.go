@@ -369,6 +369,20 @@ func TestTransfersPage(t *testing.T) {
 
 // Every button needs the secret from our own pages, so other websites can't
 // press them.
+func TestPrivacyInTwoTabs(t *testing.T) {
+	t.Parallel()
+	n, s := start(t, newDir(t, testRelay(t)))
+	old := regexp.MustCompile(`name="was" value="([^"]*)"`).FindStringSubmatch(s.get(t, "/settings"))
+	if old == nil {
+		t.Fatal("the page doesn't say what it shows")
+	}
+	s.post(t, "/privacy", url.Values{"was": {old[1]}, "seewide": {"1"}, "hideip": {"1"}}) // in one tab
+	s.post(t, "/privacy", url.Values{"was": {old[1]}, "closedstacks": {"1"}})             // in the other
+	if st := n.state(); !st.HideIP || !st.ClosedStacks || !st.NearOnly || st.ShareWide || st.Direct {
+		t.Errorf("hide address %v, closed stacks %v, only friends %v, share %v, direct %v", st.HideIP, st.ClosedStacks, st.NearOnly, st.ShareWide, st.Direct)
+	}
+}
+
 func TestEveryButtonNeedsToken(t *testing.T) {
 	t.Parallel()
 	n, s := start(t, newDir(t, testRelay(t)))
