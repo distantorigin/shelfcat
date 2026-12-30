@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -115,6 +116,44 @@ func TestDiscardedPlacesStayDiscarded(t *testing.T) {
 	sync()
 	if there("b") != 5.0 {
 		t.Errorf("the place wasn't carried over to the new copy: %v", there("b"))
+	}
+}
+
+// Deleting a book from Audiobookshelf isn't discarding the place.
+func TestDeletedBookKeepsPlace(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t, newDir(t, testRelay(t)))
+	abs := newFakeABS(t, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0})
+	abs.user = "tris"
+	share(t, n, abs)
+	p := newPhone(t, n, "Tris")
+	place := "/api/me/progress/" + p.item("book")
+	p.status("PATCH", place, obj{"currentTime": 20, "duration": 600})
+	sync := func() {
+		t.Helper()
+		if err := n.syncPlaces(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync()
+	abs.mu.Lock()
+	delete(abs.places, "b")
+	abs.mu.Unlock()
+	abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api/items/b" {
+			return false
+		}
+		w.WriteHeader(404)
+		return true
+	})
+	sync()
+	if c := p.status("GET", place, nil); c != 200 {
+		t.Errorf("the place is gone: %d", c)
+	}
+	abs.intercept(nil)
+	sync()
+	if c := p.status("GET", place, nil); c != 404 {
+		t.Errorf("the discarded place is still here: %d", c)
 	}
 }
 

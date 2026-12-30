@@ -547,13 +547,14 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 	}
 	var pushes []push
 	var pulled []obj
-	var drops []string // IDs of places in Audiobookshelf
+	var drops []string          // IDs of places in Audiobookshelf
+	gone := map[string]string{} // items whose place is gone there, and which copy
 	n.places.with(login.ID, func(r *Listener) {
 		for id, b := range own {
 			here, there := r.Progress[id], theirs[b.ID]
 			const slack = 1000 // ms; so rounding doesn't make copies go in circles
-			gone, dropped := r.Dropped[id]
-			if dropped && (here != nil || there.LastUpdate == 0 || there.LastUpdate > gone+slack) {
+			when, dropped := r.Dropped[id]
+			if dropped && (here != nil || there.LastUpdate == 0 || there.LastUpdate > when+slack) {
 				delete(r.Dropped, id) // done, or it was started again since
 				dropped = false
 				n.places.dirty = true
@@ -561,9 +562,8 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 			switch {
 			case dropped:
 				drops = append(drops, there.ID)
-			case here != nil && there.LastUpdate == 0 && here.SyncedAs == b.ID && here.Updated <= here.Synced:
-				delete(r.Progress, id)
-				n.places.dirty = true
+			case here != nil && there.LastUpdate == 0 && here.SyncedAs == b.ID && here.Updated == here.Synced:
+				gone[id] = b.ID
 			case there.LastUpdate > 0 && (here == nil || there.LastUpdate > here.Updated+slack):
 				p := Progress{Item: id, Book: b}
 				if here != nil {
@@ -591,6 +591,24 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 	})
 	for _, p := range pulled {
 		n.apps.tell(login.ID, "user_item_progress_updated", obj{"id": p["id"], "data": p})
+	}
+	for id, copy := range gone {
+		// Deleting a book there also deletes the place, but a friend may have it.
+		res, err := srv.do(ctx, "GET", "/api/items/"+url.PathEscape(copy), nil, nil)
+		if err != nil {
+			return err
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			n.lib.Stale(0)
+			continue
+		}
+		n.places.with(login.ID, func(r *Listener) {
+			if p := r.Progress[id]; p != nil && p.SyncedAs == copy && p.Updated == p.Synced {
+				delete(r.Progress, id)
+				n.places.dirty = true
+			}
+		})
 	}
 	for _, id := range drops {
 		res, err := srv.do(ctx, "DELETE", "/api/me/progress/"+url.PathEscape(id), nil, nil)
