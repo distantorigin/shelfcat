@@ -59,10 +59,10 @@ func setStartAtLogin(on bool, options []string) error {
 		return err
 	}
 	command := append([]string{exe}, options...)
-	if strings.ContainsAny(strings.Join(command, ""), "\"\\`$%\n") {
+	if strings.ContainsAny(strings.Join(command, ""), "\"\\`$\n") {
 		return errors.New("the folder name can't be used")
 	}
-	text := "[Desktop Entry]\nType=Application\nName=Shelfcat\nExec=\"" + strings.Join(command, `" "`) + "\" up\n"
+	text := "[Desktop Entry]\nType=Application\nName=Shelfcat\nExec=\"" + strings.ReplaceAll(strings.Join(command, `" "`), "%", "%%") + "\" up\n"
 	if runtime.GOOS == "darwin" {
 		text = fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
