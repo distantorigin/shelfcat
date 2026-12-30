@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -314,6 +316,89 @@ func TestListeningOffline(t *testing.T) {
 	}
 }
 
+// Syncing when something goes wrong, or when we have more than one copy.
+func TestAwkwardSyncing(t *testing.T) {
+	t.Parallel()
+	n, _ := start(t, newDir(t, testRelay(t)))
+	abs := newFakeABS(t, fakeBook{"text", "Book", "", "", oneFile([]byte("x")), 0}, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0}, fakeBook{"b2", "Book", "", "", oneFile([]byte("x")), 0})
+	abs.tweak = func(id string, _, media, _ map[string]any) {
+		if id == "text" {
+			media["duration"], media["ebookFormat"] = 0, "epub"
+		}
+	}
+	abs.user = "tris"
+	share(t, n, abs)
+	p := newPhone(t, n, "Tris")
+	place := "/api/me/progress/" + p.item("book")
+	sync := func() error { time.Sleep(5 * time.Millisecond); return n.syncPlaces(context.Background()) }
+	there := func(id, what string) any {
+		abs.mu.Lock()
+		defer abs.mu.Unlock()
+		return abs.places[id][what]
+	}
+
+	p.status("PATCH", place, obj{"currentTime": 20, "duration": 600})
+	if err := sync(); err != nil || there("b", "currentTime") != 20.0 {
+		t.Fatalf("not in the first audiobook: %v, %v", err, abs.places)
+	}
+
+	// Reading the ebook there doesn't move the audiobook.
+	abs.mu.Lock()
+	abs.places["text"] = obj{"libraryItemId": "text", "id": "place-text", "currentTime": 0.0, "duration": 0.0, "lastUpdate": time.Now().UnixMilli() + 5000}
+	abs.mu.Unlock()
+	sync()
+	if v := p.json("GET", place, nil); v["currentTime"] != 20.0 || there("text", "currentTime") != 0.0 {
+		t.Errorf("after reading the ebook: %v", v)
+	}
+
+	// Marking as finished takes two requests, and the second fails.
+	patches := 0
+	abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "PATCH" {
+			patches++
+		}
+		if r.Method == "PATCH" && patches == 2 {
+			w.WriteHeader(502)
+			return true
+		}
+		return false
+	})
+	p.status("PATCH", place, obj{"isFinished": true})
+	if err := sync(); err == nil {
+		t.Error("nothing failed")
+	}
+	if err := sync(); err != nil || there("b", "isFinished") != true {
+		t.Errorf("not finished there: %v", err)
+	}
+
+	// The clock there is ahead, and the place is discarded here.
+	abs.mu.Lock()
+	abs.places["b"]["lastUpdate"], abs.places["b"]["currentTime"], abs.places["b"]["isFinished"] = time.Now().Add(time.Minute).UnixMilli(), 50.0, false
+	abs.mu.Unlock()
+	sync()
+	p.status("DELETE", place, nil)
+	for range 2 {
+		sync()
+	}
+	if c := p.status("GET", place, nil); c != 404 || there("b", "currentTime") != nil {
+		t.Errorf("the discarded place came back: %d, %v", c, there("b", "currentTime"))
+	}
+
+	// Both copies have a place there, and the one we have is discarded there.
+	p.status("PATCH", place, obj{"currentTime": 70, "duration": 600})
+	sync()
+	abs.mu.Lock()
+	delete(abs.places, "b")
+	abs.places["b2"] = obj{"libraryItemId": "b2", "id": "place-b2", "currentTime": 5.0, "duration": 600.0, "lastUpdate": 1000.0}
+	abs.mu.Unlock()
+	for range 2 {
+		sync()
+	}
+	if v := there("b2", "currentTime"); v != 5.0 {
+		t.Errorf("a place discarded there went to another copy: %v", v)
+	}
+}
+
 // Deleting a book from Audiobookshelf isn't discarding the place.
 func TestDeletedBookKeepsPlace(t *testing.T) {
 	t.Parallel()
@@ -369,5 +454,131 @@ func TestSavingPlacesInOrder(t *testing.T) {
 		if err != nil || again.by["x"].Days["d"] != float64(i*3+2) {
 			t.Fatalf("round %d: %v, %v", i, again.by["x"], err)
 		}
+	}
+}
+
+// Shelfcat 0.1 may have saved the ebook's place, which says nothing about the
+// audiobook.
+func TestOldEbookPlace(t *testing.T) {
+	t.Parallel()
+	for _, finished := range []bool{false, true} {
+		n, _ := start(t, newDir(t, testRelay(t)))
+		abs := newFakeABS(t, fakeBook{"text", "Book", "", "", oneFile([]byte("x")), 0}, fakeBook{"b", "Book", "", "", oneFile([]byte("x")), 0})
+		abs.tweak = func(id string, _, media, _ map[string]any) {
+			if id == "text" {
+				media["duration"], media["ebookFormat"] = 0, "epub"
+			}
+		}
+		abs.user = "tris"
+		share(t, n, abs)
+		p := newPhone(t, n, "Tris")
+		id := p.item("book")
+		old := time.Now().Add(-time.Hour).UnixMilli()
+		n.places.with(n.state().Apps.byName("Tris").ID, func(r *Listener) {
+			r.Progress[id] = &Progress{Item: id, Book: Book{Title: "Book", Ebook: "epub"}, Finished: finished, Updated: old, Synced: old, SyncedAs: "text"}
+		})
+		abs.mu.Lock()
+		abs.places["text"] = obj{"libraryItemId": "text", "id": "place-text", "currentTime": 0.0, "duration": 0.0, "isFinished": finished, "lastUpdate": old}
+		abs.places["b"] = obj{"libraryItemId": "b", "id": "place-b", "currentTime": 500.0, "duration": 3600.0, "lastUpdate": old - 1000000}
+		abs.mu.Unlock()
+		for range 2 {
+			if err := n.syncPlaces(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		abs.mu.Lock()
+		if there := abs.places["b"]; there["currentTime"] != 500.0 || there["isFinished"] == true {
+			t.Errorf("finished %v: there %v", finished, there)
+		}
+		abs.mu.Unlock()
+		if v := p.json("GET", "/api/me/progress/"+id, nil); v["currentTime"] != 500.0 || v["isFinished"] != false {
+			t.Errorf("finished %v: here %v", finished, v)
+		}
+	}
+}
+
+// Audiobookshelf's page marks an audiobook as finished without a duration, so
+// that looks like an ebook's place. It has to outlast the copy it was made with.
+func TestFinishedCopyReplaced(t *testing.T) {
+	t.Parallel()
+	for _, older := range []bool{false, true} { // whether the other copy has a place
+		n, _ := start(t, newDir(t, testRelay(t)))
+		abs := newFakeABS(t, fakeBook{"old", "Book", "", "", oneFile([]byte("x")), 0}, fakeBook{"new", "Book", "", "", oneFile([]byte("x")), 0})
+		abs.user = "tris"
+		var gone atomic.Bool
+		abs.tweak = func(id string, _, _, meta map[string]any) {
+			if id == "old" && gone.Load() {
+				meta["title"] = "Something else"
+			}
+		}
+		share(t, n, abs)
+		p := newPhone(t, n, "Tris")
+		id := p.item("book")
+		at := time.Now().Add(-time.Hour).UnixMilli()
+		abs.mu.Lock()
+		abs.places["old"] = obj{"libraryItemId": "old", "id": "place-old", "currentTime": 0.0, "duration": 0.0, "isFinished": true, "finishedAt": at, "lastUpdate": at}
+		if older {
+			abs.places["new"] = obj{"libraryItemId": "new", "id": "place-new", "currentTime": 500.0, "duration": 3600.0, "isFinished": false, "lastUpdate": at - 1e8}
+		}
+		abs.mu.Unlock()
+		if err := n.syncPlaces(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		abs.mu.Lock()
+		delete(abs.places, "old")
+		abs.mu.Unlock()
+		gone.Store(true)
+		n.lib.Stale(0)
+		eventually(t, "the new list", 20*time.Second, func() bool {
+			_, idx, err := n.lib.index(t.Context())
+			return err == nil && slices.ContainsFunc(idx.books, func(b Book) bool { return b.Title == "Something else" })
+		})
+		if err := n.syncPlaces(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		here := p.json("GET", "/api/me/progress/"+id, nil)
+		abs.mu.Lock()
+		if there := abs.places["new"]; here["isFinished"] != true || there["isFinished"] != true {
+			t.Errorf("older place %v: here %v, there %v", older, here, there)
+		}
+		abs.mu.Unlock()
+	}
+}
+
+func TestEbookPlaceOutlastsFriendsAudiobook(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t, fakeBook{"mine", "Dune", "", "", map[string][]byte{"Dune.epub": []byte("text")}, 0})
+	mine.tweak = func(_ string, _, media, _ map[string]any) { media["duration"], media["ebookFormat"] = 0, "epub" }
+	mine.user = "tris"
+	share(t, me, mine)
+	share(t, ann, newFakeABS(t, fakeBook{"hers", "Dune", "", "", oneFile([]byte("audio")), 0}))
+	pair(t, ann, me, "ann", "me")
+	p := newPhone(t, me, "Tris")
+	id := p.item("dune")
+	sync := func() {
+		t.Helper()
+		if err := me.syncPlaces(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine.mu.Lock()
+	mine.places["mine"] = obj{"libraryItemId": "mine", "id": "place-mine", "currentTime": 0.0, "duration": 0.0, "ebookProgress": 0.6, "lastUpdate": time.Now().Add(-time.Hour).UnixMilli()}
+	mine.mu.Unlock()
+	sync()
+	if c := p.status("PATCH", "/api/me/progress/"+id, obj{"currentTime": 60, "duration": 3600}); c != 200 {
+		t.Fatalf("listening: %d", c)
+	}
+	sync()
+	if c := p.status("DELETE", "/api/me/progress/"+id, nil); c != 200 {
+		t.Fatalf("discarding: %d", c)
+	}
+	sync()
+	mine.mu.Lock()
+	defer mine.mu.Unlock()
+	if mine.places["mine"] == nil {
+		t.Error("the ebook's place is gone")
 	}
 }

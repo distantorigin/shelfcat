@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -513,5 +514,104 @@ func TestFailedSourceIsAskedAgain(t *testing.T) {
 	me.catalog.distrust(it, second.source)
 	if _, err := me.OpenItem(t.Context(), it); err != nil {
 		t.Errorf("after both failed: %v", err)
+	}
+}
+
+// A friend with closed stacks has the audiobook of an ebook we have, so it's not
+// in the catalogue.
+func TestHiddenAudiobookOfOurEbook(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, page := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t, fakeBook{"mine", "Dune", "", "", map[string][]byte{"Dune.epub": []byte("text")}, 0})
+	mine.tweak = func(_ string, _, media, _ map[string]any) { media["duration"], media["ebookFormat"] = 0, "epub" }
+	mine.user = "tris"
+	share(t, me, mine)
+	share(t, ann, newFakeABS(t, fakeBook{"hers", "Dune", "", "", oneFile([]byte("audio")), 0}))
+	if err := ann.update(func(st *State) error { st.ClosedStacks = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	pair(t, ann, me, "ann", "me")
+	if r := me.search(t.Context(), "dune", true); len(r.Results) != 1 || !r.Results[0].hasAudio() {
+		t.Errorf("among books I don't have: %+v", r)
+	}
+	want(t, "searching", page.get(t, "/?q=dune"), "Add to my library")
+
+	p := newPhone(t, me, "Tris")
+	id := p.item("dune")
+	for _, restarted := range []bool{false, true} {
+		full := p.json("GET", "/api/items/"+id, nil)
+		if n := at(full, "media", "numTracks"); n != 1.0 {
+			t.Errorf("restarted %v: %v tracks", restarted, n)
+		}
+		if b, _ := io.ReadAll(p.do("GET", "/api/items/"+id+"/ebook", nil).Body); string(b) != "text" {
+			t.Errorf("restarted %v: the ebook is %q", restarted, b)
+		}
+		// Reading the ebook in Audiobookshelf doesn't move the audiobook.
+		p.status("PATCH", "/api/me/progress/"+id, obj{"currentTime": 300, "duration": 3600})
+		mine.mu.Lock()
+		mine.places["mine"] = map[string]any{"libraryItemId": "mine", "id": "place-mine", "currentTime": 0.0, "duration": 0.0, "lastUpdate": time.Now().UnixMilli() + 5000}
+		mine.mu.Unlock()
+		if err := me.syncPlaces(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if v := p.json("GET", "/api/me/progress/"+id, nil); v["currentTime"] != 300.0 {
+			t.Errorf("the place is %v", v["currentTime"])
+		}
+		me.catalog.mu.Lock()
+		clear(me.catalog.found)
+		me.catalog.mu.Unlock()
+	}
+
+	// If a search didn't find the audiobook, the ebook is there without another.
+	audio := Book{Title: "Dune", Seconds: 3600}
+	me.catalog.mu.Lock()
+	me.catalog.missed[id] = time.Now()
+	me.catalog.mu.Unlock()
+	if it := me.Item(t.Context(), id, &audio); it == nil || it.hasAudio() {
+		t.Errorf("just after a search: %+v", it)
+	}
+	me.catalog.mu.Lock()
+	me.catalog.missed[id] = time.Now().Add(-time.Hour)
+	me.catalog.mu.Unlock()
+	if it := me.Item(t.Context(), id, &audio); it == nil || !it.hasAudio() || it.mine() {
+		t.Errorf("later: %+v", it)
+	}
+
+	// Searching on the page doesn't make it ours.
+	page.get(t, "/?q=dune")
+	if it := me.Item(t.Context(), id, nil); !it.hasAudio() || it.mine() || !slices.Contains(it.sources, "/mine") {
+		t.Errorf("after searching on the page: %+v", it)
+	}
+
+	// Listening while ann is offline doesn't make us forget it's an audiobook.
+	login := me.state().Apps.byName("Tris").ID
+	ann.Close()
+	me.catalog.mu.Lock()
+	clear(me.catalog.found)
+	me.catalog.mu.Unlock()
+	p.status("PATCH", "/api/me/progress/"+id, obj{"currentTime": 400})
+	p.status("POST", "/api/session/local", obj{"id": "offline", "libraryItemId": id, "currentTime": 500, "duration": 3600, "timeListening": 100, "updatedAt": time.Now().UnixMilli()})
+	if pl, _ := me.places.get(login, id, ""); !pl.Book.hasAudio() || pl.Current != 500 {
+		t.Errorf("after listening offline: %+v", pl)
+	}
+
+	// Discarding the place leaves our ebook's place in Audiobookshelf.
+	if c := p.status("DELETE", "/api/me/progress/"+id, nil); c != 200 {
+		t.Fatalf("discarding: %d", c)
+	}
+	for range 2 {
+		if err := me.syncPlaces(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine.mu.Lock()
+	defer mine.mu.Unlock()
+	if mine.places["mine"] == nil {
+		t.Error("the ebook's place is gone")
+	}
+	if pl, had := me.places.get(login, id, ""); had {
+		t.Errorf("the discarded place came back: %+v", pl)
 	}
 }

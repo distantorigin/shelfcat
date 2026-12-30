@@ -68,7 +68,7 @@ type Listener struct {
 	Days      map[string]float64 // seconds listened, by date
 	Books     map[string]heard   // and by item
 	Dropped   map[string]int64   `json:",omitempty"` // when places were discarded, by key
-	Undone    map[string]int64   `json:",omitempty"` // Progress.There of those places, if known
+	Undone    map[string]int64   `json:",omitempty"` // Progress.There of those places, if our own Audiobookshelf had them
 	Offline   []heard            // recent sessions reported by apps that were offline
 	Sessions  []*sitting         `json:",omitempty"` // the latest, oldest first
 }
@@ -572,13 +572,19 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 	gone := map[string]string{} // items whose place is gone there, and which copy
 	n.places.with(login.ID, func(r *Listener) {
 		for id, copies := range own {
-			// The copy last listened to, or else the one we synced with, or else
-			// one with audio. If the place was discarded in the one we synced with,
-			// it shouldn't go to another.
-			here, b := r.Progress[id], copies[0]
+			// Reading the ebook doesn't change the place in the audiobook, whether
+			// that is ours or a friend's.
+			here := r.Progress[id]
+			fromEbook := here != nil && (!here.Book.hasAudio() || slices.ContainsFunc(copies, func(c Book) bool { return !c.hasAudio() && c.ID == here.SyncedAs }))
 			if i := slices.IndexFunc(copies, func(c Book) bool { return c.hasAudio() }); i >= 0 {
-				b = copies[i]
+				copies = slices.DeleteFunc(copies, func(c Book) bool { return !c.hasAudio() })
+			} else if here != nil && here.Duration > 0 {
+				here.There = 0 // so that discarding it leaves the ebook's place alone
+				continue
 			}
+			// The copy last listened to, or else the one we synced with. If the place
+			// was discarded in the one we synced with, it shouldn't go to another.
+			b := copies[0]
 			for _, c := range copies {
 				last, synced := theirs[b.ID].LastUpdate, here != nil && here.SyncedAs == c.ID
 				if synced && theirs[c.ID].LastUpdate == 0 && here.Updated == here.Synced {
@@ -610,7 +616,14 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 					pull, push = others, ours
 				}
 			}
+			// A place from before we had the audiobook, or knew that it's the same
+			// book, may only say that the ebook was opened or finished.
+			if fromEbook && b.hasAudio() && here.SyncedAs != b.ID && here.Current == 0 && here.Duration == 0 && (!here.Finished || here.Updated == here.Synced) {
+				pull, push = there.LastUpdate > 0, false
+			}
 			switch {
+			case dropped && !b.hasAudio() && r.Undone[id] == 0:
+				// It was the place in a friend's audiobook, not in our ebook.
 			case dropped:
 				drops = append(drops, there.ID)
 			case here != nil && there.LastUpdate == 0 && here.SyncedAs == b.ID && here.Updated == here.Synced:
