@@ -548,10 +548,11 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 		return nil
 	}
 
-	own := map[string]Book{} // item ID to our book
+	own := map[string][]Book{} // item ID to our copies
 	for _, b := range idx.books {
 		if !b.Podcast {
-			own[n.catalog.id("item", itemKey(&b))] = b
+			id := n.catalog.id("item", itemKey(&b))
+			own[id] = append(own[id], b)
 		}
 	}
 	type pushed struct {
@@ -564,8 +565,25 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 	var drops []string          // IDs of places in Audiobookshelf
 	gone := map[string]string{} // items whose place is gone there, and which copy
 	n.places.with(login.ID, func(r *Listener) {
-		for id, b := range own {
-			here, there := r.Progress[id], theirs[b.ID]
+		for id, copies := range own {
+			// The copy last listened to, or else the one we synced with, or else
+			// one with audio. If the place was discarded in the one we synced with,
+			// it shouldn't go to another.
+			here, b := r.Progress[id], copies[0]
+			if i := slices.IndexFunc(copies, func(c Book) bool { return c.hasAudio() }); i >= 0 {
+				b = copies[i]
+			}
+			for _, c := range copies {
+				last, synced := theirs[b.ID].LastUpdate, here != nil && here.SyncedAs == c.ID
+				if synced && theirs[c.ID].LastUpdate == 0 && here.Updated == here.Synced {
+					b = c
+					break
+				}
+				if theirs[c.ID].LastUpdate > last || last == 0 && synced {
+					b = c
+				}
+			}
+			there := theirs[b.ID]
 			const slack = 1000 // ms; so rounding doesn't make copies go in circles
 			when, dropped := r.Dropped[id]
 			again := there.LastUpdate > when+slack && there.LastUpdate != r.Undone[id] // the clock there may be ahead
