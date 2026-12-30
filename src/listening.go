@@ -569,6 +569,9 @@ func (n *Node) syncPlaces(ctx context.Context) error {
 				if here != nil {
 					p = *here
 				}
+				if p.Current != there.CurrentTime {
+					p.Hidden = false // as when it changes here
+				}
 				p.Duration, p.Current, p.Finished = there.Duration, there.CurrentTime, there.IsFinished
 				p.Updated, p.Started, p.Ended = there.LastUpdate, there.StartedAt, there.FinishedAt
 				p.Part = 0
