@@ -310,6 +310,8 @@ func (t *Transfer) CanRetry() bool {
 	return state == failed || state == cancelled
 }
 
+var errQueued = errors.New("already on its way")
+
 // StartTransfer queues a book. Asking for one that's already on its way does
 // nothing.
 func (n *Node) StartTransfer(b Book, sources []string) error {
@@ -320,17 +322,29 @@ func (n *Node) StartTransfer(b Book, sources []string) error {
 	if len(sources) == 0 || b.Title == "" {
 		return errNotFound
 	}
-	for _, t := range n.Transfers() {
-		if t.Active() && t.Book.key() == b.key() {
-			return nil
-		}
-	}
 	w := Wanted{Ref: rand.Text(), Book: b, Sources: sources}
-	if err := n.update(func(st *State) error { st.Queue = append(st.Queue, w); return nil }); err != nil {
+	err := n.update(func(st *State) error {
+		st.Queue = slices.DeleteFunc(st.Queue, n.hasEnded)
+		if slices.ContainsFunc(st.Queue, func(o Wanted) bool { return o.Book.key() == b.key() }) {
+			return errQueued
+		}
+		st.Queue = append(st.Queue, w)
+		return nil
+	})
+	if errors.Is(err, errQueued) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	n.launch(w)
 	return nil
+}
+
+// hasEnded reports whether something in the queue shouldn't be there, because we
+// couldn't save that it ended. The caller holds n.mu.
+func (n *Node) hasEnded(w Wanted) bool {
+	return slices.ContainsFunc(n.transfers, func(t *Transfer) bool { return t.Ref == w.Ref && !t.Active() })
 }
 
 func (n *Node) resumeTransfers() {
@@ -383,12 +397,23 @@ func (n *Node) RetryTransfer(ref string) error {
 	if t == nil || !t.CanRetry() {
 		return nil
 	}
+	if err := n.StartTransfer(t.Book, t.Sources); err != nil {
+		return err
+	}
 	n.drop(func(o *Transfer) bool { return o == t })
-	return n.StartTransfer(t.Book, t.Sources)
+	return nil
 }
 
 // ClearTransfers forgets everything that has ended.
-func (n *Node) ClearTransfers() { n.drop(func(t *Transfer) bool { return !t.Active() }) }
+func (n *Node) ClearTransfers() {
+	if slices.ContainsFunc(n.state().Queue, func(w Wanted) bool { t := n.transfer(w.Ref); return t != nil && !t.Active() }) {
+		if err := n.update(func(st *State) error { st.Queue = slices.DeleteFunc(st.Queue, n.hasEnded); return nil }); err != nil {
+			n.logf("saving the queue: %v", err)
+			return // or they couldn't be asked for again
+		}
+	}
+	n.drop(func(t *Transfer) bool { return !t.Active() })
+}
 
 func (n *Node) drop(which func(*Transfer) bool) {
 	n.mu.Lock()

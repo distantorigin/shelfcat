@@ -300,6 +300,37 @@ func TestArrivedFilesAreKept(t *testing.T) {
 	}
 }
 
+func TestTryAgainAfterQueueNotSaved(t *testing.T) {
+	t.Parallel()
+	dir := newDir(t, testRelay(t))
+	me, _ := start(t, dir)
+	share(t, me, newFakeABS(t))
+	if err := me.StartTransfer(Book{Title: "Emma"}, []string{"ann/x"}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "state.json")
+	os.Rename(file, file+".old")
+	os.MkdirAll(filepath.Join(file, "x"), 0o700) // so that saving fails
+	tr := me.Transfers()[0]
+	me.CancelTransfer(tr.Ref)
+	eventually(t, "the end", 20*time.Second, func() bool { return !tr.Active() })
+	me.ClearTransfers()
+	os.RemoveAll(file)
+	os.Rename(file+".old", file)
+	if err := me.RetryTransfer(tr.Ref); err != nil {
+		t.Fatal(err)
+	}
+	if all := me.Transfers(); len(all) != 1 || !all[0].Active() || len(me.state().Queue) != 1 {
+		t.Errorf("transfers %v, queue %v", all, me.state().Queue)
+	}
+	me.CancelTransfer(me.Transfers()[0].Ref)
+	eventually(t, "the end", 20*time.Second, func() bool { return !me.Transfers()[0].Active() })
+	me.ClearTransfers()
+	if len(me.Transfers())+len(me.state().Queue) != 0 {
+		t.Error("something is left")
+	}
+}
+
 // tryAgain is as when a friend comes online.
 func tryAgain(n *Node) {
 	n.mu.Lock()
