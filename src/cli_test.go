@@ -111,7 +111,7 @@ func TestCommandLine(t *testing.T) {
 	check(ann, "your own invite", 1, "join", link, "me")
 	check(bee, "isn't a complete", 1, "join", link[:len(link)-20], "ann")
 	check(bee, "Connected to ann", 0, "join", link, "ann")
-	check(bee, "already have a friend", 1, "join", link, "ann")
+	check(bee, "already connected to them, as ann", 1, "join", link, "ann-again")
 	for dir, want := range map[string]string{ann: "bee: online", bee: "ann: online"} {
 		eventually(t, want, 40*time.Second, func() bool { out, _, _ := run(t, dir, "friends"); return strings.Contains(out, want) })
 	}

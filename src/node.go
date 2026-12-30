@@ -53,12 +53,13 @@ type Node struct {
 	remotes  map[string]*remote     // by friend name, created on first use
 	conns    map[*peerConn]struct{} // open connections from friends
 	updates  updates
-	contacts map[key.NodePublic]*contact      // by friend
-	online   map[string]bool                  // by friend name, as of the last check
-	arrived  chan struct{}                    // closed and replaced when a friend comes online
-	nearOnly map[key.NodePublic]bool          // friends who said they don't share with friends of friends
-	closed   map[key.NodePublic]bool          // friends whose books can only be searched
-	paired   map[key.NodePublic]pairedInvite  // recently used invites, by their key
+	contacts map[key.NodePublic]*contact     // by friend
+	online   map[string]bool                 // by friend name, as of the last check
+	arrived  chan struct{}                   // closed and replaced when a friend comes online
+	nearOnly map[key.NodePublic]bool         // friends who said they don't share with friends of friends
+	closed   map[key.NodePublic]bool         // friends whose books can only be searched
+	paired   map[key.NodePublic]pairedInvite // recently used invites, by their key
+	joining  joining
 	limiters map[key.NodePublic]chan struct{} // requests in progress, by friend
 
 	transfers []*Transfer // newest first
@@ -363,19 +364,45 @@ func (n *Node) Invite(name string) (string, error) {
 	return link{Addr: n.srv.TailcatAddr(), Key: temp}.String(), nil
 }
 
+// joining is the last invite we tried, and the key we sent with it.
+type joining struct {
+	invite string
+	key    key.NodePrivate
+}
+
+// joinKey is the same each time for one invite. If a friend's side accepted us
+// but we never heard, it only answers that key when we try again.
+func (n *Node) joinKey(invite string) key.NodePrivate {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.joining.invite != invite {
+		n.joining = joining{invite, key.NewNode()}
+	}
+	return n.joining.key
+}
+
 func (n *Node) Join(ctx context.Context, linkText, name string) error {
 	l, err := parseLink(linkText)
 	if err != nil {
 		return err
 	}
-	if ci, _ := tailcat.ParseAddr(l.Addr); ci.ServerPublic.NodePublic == n.srv.Key.Public() {
+	ci, _ := tailcat.ParseAddr(l.Addr)
+	if ci.ServerPublic.NodePublic == n.srv.Key.Public() {
 		return errors.New("that's your own invite code; send it to a friend")
 	}
-	if err := n.state().checkNewName(name); err != nil {
+	check := func(st *State) error {
+		for _, f := range st.Friends {
+			if fi, _ := tailcat.ParseAddr(f.Addr); fi.ServerPublic.NodePublic == ci.ServerPublic.NodePublic {
+				return fmt.Errorf("you're already connected to them, as %s. To connect again, remove %s first", f.Name, f.Name)
+			}
+		}
+		return st.checkNewName(name)
+	}
+	if err := check(n.state()); err != nil {
 		return err
 	}
 
-	mine := key.NewNode()
+	mine := n.joinKey(l.String())
 	body, err := json.Marshal(pairRequest{Key: mine.Public(), Addr: n.srv.TailcatAddr()})
 	if err != nil {
 		return err
@@ -396,7 +423,7 @@ func (n *Node) Join(ctx context.Context, linkText, name string) error {
 		}
 	}
 	err = n.update(func(st *State) error {
-		if err := st.checkNewName(name); err != nil {
+		if err := check(st); err != nil {
 			return err
 		}
 		st.Friends = append(st.Friends, &Friend{Name: name, Theirs: pr.Key, Mine: mine, Addr: l.Addr})

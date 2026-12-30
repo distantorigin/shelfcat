@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -190,6 +191,39 @@ func TestInviteWorksOnce(t *testing.T) {
 	defer cancel()
 	if err := c.Join(ctx, link, "alice"); err == nil {
 		t.Error("the same link worked twice")
+	}
+}
+
+func TestJoinTwice(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	a, _ := start(t, newDir(t, reg))
+	b, _ := start(t, newDir(t, reg))
+	invite, err := a.Invite("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Alice's side accepts, but Bob's never hears.
+	l, _ := parseLink(invite)
+	body, _ := json.Marshal(pairRequest{Key: b.joinKey(invite).Public(), Addr: b.srv.TailcatAddr()})
+	if _, err := b.pairOnce(t.Context(), l, body, new(pairResponse)); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Join(t.Context(), invite, "alice"); err != nil {
+		t.Fatalf("trying again: %v", err)
+	}
+	waitOnline(t, a, "bob")
+	waitOnline(t, b, "alice")
+
+	if invite, err = a.Invite("bob-again"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Join(t.Context(), invite, "alice-again"); err == nil || !strings.Contains(err.Error(), "as alice") {
+		t.Errorf("connected twice: %v", err)
+	}
+	if f := b.state().Friends; len(f) != 1 {
+		t.Errorf("%d friends", len(f))
 	}
 }
 
