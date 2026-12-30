@@ -156,6 +156,9 @@ func TestCommandLineMistakes(t *testing.T) {
 			t.Errorf("shelfcat %v: exit code %d\n%s%s", args, code, out, bad)
 		}
 	}
+	if out, _, code := run(t, dir, "version"); code != 0 || !regexp.MustCompile(`^Shelfcat \d+(\.\d+)+\r?\n$`).MatchString(out) {
+		t.Errorf("version: %d %q", code, out)
+	}
 	// Left behind by a crash, or damaged: neither may count as running.
 	for _, control := range []string{`{"Addr":"127.0.0.1:1","Token":"x"}`, `{"Addr":`, ``} {
 		os.WriteFile(filepath.Join(dir, "control.json"), []byte(control), 0o600)

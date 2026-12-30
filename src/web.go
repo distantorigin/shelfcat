@@ -714,7 +714,8 @@ func lengthText(seconds float64) string {
 var pageFiles embed.FS
 
 var pages = template.Must(template.New("").Funcs(template.FuncMap{
-	"size":   sizeText,
-	"length": lengthText,
-	"query":  url.QueryEscape,
+	"size":    sizeText,
+	"length":  lengthText,
+	"query":   url.QueryEscape,
+	"version": func() string { return version },
 }).ParseFS(pageFiles, "pages/*.html"))

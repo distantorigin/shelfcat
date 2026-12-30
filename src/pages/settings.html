@@ -43,4 +43,6 @@
 <div class="check"><input type="checkbox" id="hideip" name="hideip" value="1" aria-describedby="hidehelp"{{if .HideIP}} checked{{end}}><label for="hideip">Hide my IP address from friends</label></div>
 <p id="hidehelp">Sends everything through relays instead of connecting directly. This is much slower, because the free relays limit speed. The relay can still see your address.</p>
 <button>Save</button></form>
+<h2>About</h2>
+<p>Shelfcat {{version}}</p>
 {{end}}{{template "bottom"}}{{end}}

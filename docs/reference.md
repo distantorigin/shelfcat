@@ -9,6 +9,7 @@ You can do everything on Shelfcat's page, except reset a forgotten login. To use
 | `shelfcat` | Starts Shelfcat and opens its page |
 | `shelfcat up` | Starts Shelfcat without opening a browser |
 | `shelfcat stop` | Stops Shelfcat |
+| `shelfcat version` | Shows which version you have. It's also at the bottom of **Settings** |
 | `shelfcat invite NAME` | Makes an invite code for a friend you'll call `NAME` |
 | `shelfcat join CODE NAME` | Accepts an invite `CODE` from a friend you'll call `NAME` |
 | `shelfcat friends` | Lists your friends and who's online |

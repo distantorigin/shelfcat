@@ -61,6 +61,7 @@ In `src/`:
 | `signin.go` | The page's username and password: choosing them, signing in, cookies |
 | `web.go`, `pages/transfers.js` | The page, and the API the command line uses. The script keeps the transfers page up to date without moving focus. The tests don't run it, so try changes to it in a browser |
 | `play.go`, `pages/play.js` | Playing books on the page. The script saves the place in the browser and goes on to the next file. It shares `apps_items.go`'s way of sending files. The tests don't run the script, so try changes to it in a browser |
+| `version.txt`, `version.go` | The version number. To change it, edit only `version.txt`: the program, the downloads, the Windows installer and the Mac app all get it from there |
 | `state.go` | Saved state, invite codes, checking names and addresses |
 | `tailnet.go` | Joining someone's Tailscale network as a machine, so their devices can reach the page and apps server from anywhere |
 | `startup_windows.go`, `startup_other.go` | Starting at login |

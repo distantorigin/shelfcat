@@ -116,6 +116,7 @@ func plain(name string, data []byte) file   { return file{name, 0o644, data} }
 func release() {
 	check(os.MkdirAll("dist", 0o755))
 	tags := buildTags()
+	version := strings.TrimSpace(string(read("src/version.txt")))
 
 	built, notices := map[target][]byte{}, map[string][]byte{}
 	var mu sync.Mutex
@@ -148,17 +149,17 @@ func release() {
 		guides = append(guides, plain(filepath.ToSlash(name), read(name)))
 	}
 	docs := func(os, start string) []file {
-		out := []file{plain("Start here.txt", []byte("Shelfcat\n\n"+start)), plain("README.md", read("README.md")),
+		out := []file{plain("Start here.txt", []byte("Shelfcat "+version+"\n\n"+start)), plain("README.md", read("README.md")),
 			plain("LICENSE.txt", read("LICENSE")), plain("Third-party licenses.txt", notices[os])}
 		return append(out, guides...)
 	}
 	windowsDocs := docs("windows", startWindows+startAll)
 	const app = "Shelfcat.app/Contents/"
 	made := []string{
-		windowsInstaller(append([]file{program("shelfcat.exe", built[windows]), plain("icon.ico", read("packaging/windows/icon.ico"))}, windowsDocs...)),
+		windowsInstaller(version, append([]file{program("shelfcat.exe", built[windows]), plain("icon.ico", read("packaging/windows/icon.ico"))}, windowsDocs...)),
 		zipped("windows", append([]file{program("shelfcat.exe", built[windows])}, windowsDocs...)),
 		zipped("mac", append([]file{
-			plain(app+"Info.plist", read("packaging/mac/Info.plist")),
+			plain(app+"Info.plist", bytes.ReplaceAll(read("packaging/mac/Info.plist"), []byte("VERSION"), []byte(version))),
 			program(app+"MacOS/open-shelfcat", read("packaging/mac/open-shelfcat.sh")),
 			program(app+"MacOS/shelfcat", universal(built[macARM], built[macIntel])),
 			plain(app+"Resources/icon.icns", read("packaging/mac/icon.icns")),
@@ -254,7 +255,7 @@ func zipped(system string, files []file) string {
 }
 
 // windowsInstaller returns "" if NSIS isn't here to make it.
-func windowsInstaller(files []file) string {
+func windowsInstaller(version string, files []file) string {
 	const name = "shelfcat-windows-setup.exe"
 	nsis, err := exec.LookPath("makensis")
 	if err != nil {
@@ -275,7 +276,7 @@ func windowsInstaller(files []file) string {
 	}
 	out, err := filepath.Abs(filepath.Join("dist", name))
 	check(err)
-	if text, err := exec.Command(nsis, "-V2", "-WX", "-DFROM="+tmp, "-DOUT="+out, "packaging/windows/installer.nsi").CombinedOutput(); err != nil {
+	if text, err := exec.Command(nsis, "-V2", "-WX", "-DVERSION="+version, "-DFROM="+tmp, "-DOUT="+out, "packaging/windows/installer.nsi").CombinedOutput(); err != nil {
 		log.Fatalf("makensis: %v\n%s", err, text)
 	}
 	return name

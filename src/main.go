@@ -29,6 +29,7 @@ const usage = `Shelfcat searches your friends' Audiobookshelf servers as if they
   shelfcat                   start, and open the page in your browser
   shelfcat up                start without opening a browser
   shelfcat stop              stop the one that's running
+  shelfcat version           print the version
 
 Everything can be done from the page. These do the same from a terminal:
 
@@ -101,9 +102,13 @@ func (a *app) run(args []string) error {
 	if len(args) > 0 {
 		cmd, args = args[0], args[1:]
 	}
-	want := map[string]int{"open": 0, "up": 0, "stop": 0, "invite": 1, "join": 2, "friends": 0, "remove": 1, "reset-login": 0}
+	want := map[string]int{"open": 0, "up": 0, "stop": 0, "invite": 1, "join": 2, "friends": 0, "remove": 1, "reset-login": 0, "version": 0}
 	if n, ok := want[cmd]; !ok || n != len(args) {
 		return errUsage
+	}
+	if cmd == "version" {
+		fmt.Println("Shelfcat " + version)
+		return nil
 	}
 
 	// Talk to the running shelfcat, or become it.

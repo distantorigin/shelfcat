@@ -338,6 +338,10 @@ func TestPagesAndProtection(t *testing.T) {
 			t.Errorf("%s is broken:\n%s", path, html)
 		}
 	}
+	want(t, "version", s.get(t, "/settings"), "Shelfcat "+version)
+	if _, _, page := newBrowser(t, s).open("/login", nil); !strings.Contains(page, "password") || strings.Contains(page, version) {
+		t.Errorf("the version shouldn't be on the sign-in page: %s", page)
+	}
 	if _, b := s.post(t, "/invite", url.Values{"name": {"Aunt Bea"}}); !strings.Contains(string(b), linkPrefix) || !strings.Contains(string(b), "aunt-bea") {
 		t.Errorf("invite page: %s", b)
 	}
