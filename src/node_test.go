@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -224,6 +225,34 @@ func TestJoinTwice(t *testing.T) {
 	}
 	if f := b.state().Friends; len(f) != 1 {
 		t.Errorf("%d friends", len(f))
+	}
+}
+
+// Two people send each other an invite, and both use them.
+func TestJoinEachOther(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	a, _ := start(t, newDir(t, reg))
+	b, _ := start(t, newDir(t, reg))
+	forB, err := a.Invite("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forA, err := b.Invite("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() { a.Join(t.Context(), forA, "bob-too") })
+	wg.Go(func() { b.Join(t.Context(), forB, "alice-too") })
+	wg.Wait()
+	for _, n := range []*Node{a, b} {
+		for _, f := range n.state().Friends {
+			waitOnline(t, n, f.Name)
+		}
+		if len(n.state().Friends) == 0 {
+			t.Error("not connected")
+		}
 	}
 }
 

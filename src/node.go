@@ -425,7 +425,13 @@ func (n *Node) Join(ctx context.Context, linkText, name string) error {
 		}
 	}
 	err = n.update(func(st *State) error {
-		if err := check(st); err != nil {
+		// They may have just used an invite of ours, too, which is fine.
+		for _, f := range st.Friends {
+			if f.Theirs == pr.Key {
+				return fmt.Errorf("you're already connected to them, as %s", f.Name)
+			}
+		}
+		if err := st.checkNewName(name); err != nil {
 			return err
 		}
 		st.Friends = append(st.Friends, &Friend{Name: name, Theirs: pr.Key, Mine: mine, Addr: l.Addr})
