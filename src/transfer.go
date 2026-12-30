@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -229,6 +231,7 @@ type Transfer struct {
 	total, done atomic.Int64
 	ctx         context.Context
 	cancel      context.CancelFunc
+	over        chan struct{} // closed when run is
 
 	mu    sync.Mutex
 	state transferState
@@ -328,7 +331,14 @@ func (n *Node) StartTransfer(b Book, sources []string) error {
 }
 
 func (n *Node) resumeTransfers() {
-	for _, w := range n.state().Queue {
+	queue := n.state().Queue
+	old, _ := os.ReadDir(n.incoming())
+	for _, e := range old {
+		if !slices.ContainsFunc(queue, func(w Wanted) bool { return w.Ref == e.Name() }) {
+			n.forgetFiles(e.Name())
+		}
+	}
+	for _, w := range queue {
 		n.launch(w)
 	}
 }
@@ -336,6 +346,7 @@ func (n *Node) resumeTransfers() {
 func (n *Node) launch(w Wanted) {
 	t := &Transfer{Wanted: w}
 	t.ctx, t.cancel = context.WithCancel(n.ctx)
+	t.over = make(chan struct{})
 	n.mu.Lock()
 	n.transfers = append([]*Transfer{t}, n.transfers...)
 	n.mu.Unlock()
@@ -388,12 +399,14 @@ const (
 )
 
 func (n *Node) run(t *Transfer) {
+	defer close(t.over)
 	defer t.cancel()
 	end := func(s transferState, err error) {
 		if n.ctx.Err() != nil {
 			return // Shelfcat is closing: stay in the queue for next time
 		}
 		n.logf("transfer of %q ended: %d %v", t.Book.Title, s, err)
+		n.forgetFiles(t.Ref) // first, as saving fails if the disk is full
 		if uerr := n.update(func(st *State) error {
 			st.Queue = slices.DeleteFunc(st.Queue, func(w Wanted) bool { return w.Ref == t.Ref })
 			return nil
@@ -447,6 +460,7 @@ func (n *Node) run(t *Transfer) {
 
 // attempt copies the book once, from whoever has it.
 func (n *Node) attempt(t *Transfer) error {
+	t.done.Store(0)
 	src, err := n.open(t.ctx, t.Book, t.Sources)
 	if err != nil {
 		// Someone else may have it, or the same friend under a new handle.
@@ -454,12 +468,29 @@ func (n *Node) attempt(t *Transfer) error {
 			return err
 		}
 	}
-	t.done.Store(0)
 	t.total.Store(src.size())
 	t.set(copying, nil)
-	return n.lib.Add(t.ctx, t.Book, src.files, func(f BookFile) io.ReadCloser {
-		return &counter{src.file(t.ctx, f), &t.done}
+	return n.lib.Add(t.ctx, t.Book, src.files, arriving{
+		dir:  filepath.Join(n.incoming(), t.Ref),
+		from: src.name + "/" + src.id,
+		open: func(f BookFile, at int64) io.ReadCloser {
+			return &counter{&resumer{ctx: t.ctx, s: src, f: f, at: at}, &t.done}
+		},
+		got: func(here, total int64) {
+			t.done.Store(here)
+			t.total.Store(total)
+		},
 	})
+}
+
+// incoming is where books are kept until they can be uploaded.
+func (n *Node) incoming() string { return filepath.Join(n.dir, "incoming") }
+
+// forgetFiles deletes what has arrived for a transfer.
+func (n *Node) forgetFiles(ref string) {
+	if err := insist(func() error { return os.RemoveAll(filepath.Join(n.incoming(), ref)) }); err != nil {
+		n.logf("deleting files of a transfer: %v", err)
+	}
 }
 
 func (n *Node) findAgain(ctx context.Context, b Book) []string {

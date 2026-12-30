@@ -1,13 +1,86 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 )
+
+// Audiobookshelf saves what it has if an upload pauses, so nothing may be sent
+// to it before all of the book is here.
+func TestUploadStartsWhenAllIsHere(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	me, _ := start(t, newDir(t, reg))
+	ann, _ := start(t, newDir(t, reg))
+	mine := newFakeABS(t)
+	share(t, me, mine)
+	theirs := newFakeABS(t, fakeBook{"b", "Emma", "Jane Austen", "Bo Day", map[string][]byte{"1.mp3": []byte("one"), "2.mp3": []byte("two")}, 0})
+	release := make(chan struct{})
+	theirs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if strings.Contains(r.URL.Path, "ino-2.mp3") {
+			<-release
+		}
+		return false
+	})
+	share(t, ann, theirs)
+	pair(t, ann, me, "ann", "me")
+	b := me.SearchAll(context.Background(), "emma").Results[0]
+	if err := me.StartTransfer(b.Book, b.Sources); err != nil {
+		t.Fatal(err)
+	}
+	tr := me.Transfers()[0]
+	eventually(t, "the first file", 10*time.Second, func() bool { return tr.done.Load() == 3 })
+	time.Sleep(300 * time.Millisecond)
+	mine.mu.Lock()
+	if slices.Contains(mine.paths, "/api/upload") {
+		t.Error("the upload has started")
+	}
+	mine.mu.Unlock()
+	close(release)
+	eventually(t, "the book", 10*time.Second, func() bool { return !tr.Active() })
+	u := mine.uploaded()
+	if len(u) != 1 || len(u[0].files) != 2 {
+		t.Errorf("uploaded %v", u)
+	}
+	if left, err := os.ReadDir(me.incoming()); err != nil || len(left) > 0 {
+		t.Errorf("left behind: %v %v", left, err)
+	}
+}
+
+// An early "OK" doesn't mean that the whole book was saved.
+func TestEarlyOK(t *testing.T) {
+	t.Parallel()
+	abs := newFakeABS(t)
+	var read atomic.Bool
+	abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/api/upload" {
+			io.ReadFull(r.Body, make([]byte, 1000))
+			read.Store(true)
+		}
+		return r.URL.Path == "/api/upload"
+	})
+	var l Library
+	l.Set(&Server{URL: abs.URL, Key: fakeKey})
+	defer l.Set(nil)
+	data := make([]byte, 40<<20)
+	err := l.Add(context.Background(), Book{Title: "T"}, []BookFile{{ID: "1", Name: "a.mp3", Size: int64(len(data))}}, into(t.TempDir(), func(BookFile) io.ReadCloser { return io.NopCloser(bytes.NewReader(data)) }))
+	if err == nil || !read.Load() {
+		t.Errorf("read %v, %v", read.Load(), err)
+	}
+}
 
 // The ebook and the audiobook can be one result, with both as sources.
 func TestAudiobookIsNotTheEbook(t *testing.T) {
@@ -52,5 +125,46 @@ func TestAudiobookIsNotTheEbook(t *testing.T) {
 	eventually(t, "the book", 20*time.Second, func() bool { return len(mine.uploaded()) == 1 })
 	if u := mine.uploaded()[0]; u.files["emma.m4b"] == nil {
 		t.Errorf("uploaded %q", u.files)
+	}
+}
+
+func TestHalfAFileIsKept(t *testing.T) {
+	t.Parallel()
+	in := arriving{dir: t.TempDir(), from: "ann/x"}
+	var here, at int64
+	in.got = func(h, _ int64) { here = h }
+	f := BookFile{ID: "1", Name: "a.m4b", Size: 10}
+	body := func(s string) func(BookFile, int64) io.ReadCloser {
+		return func(_ BookFile, from int64) io.ReadCloser { at = from; return io.NopCloser(strings.NewReader(s)) }
+	}
+	broken := func(_ BookFile, from int64) io.ReadCloser {
+		at = from
+		return io.NopCloser(io.MultiReader(strings.NewReader("hell"), iotest.ErrReader(errors.New("gone"))))
+	}
+	fetch := func(open func(BookFile, int64) io.ReadCloser) error { in.open = open; return in.fetch([]BookFile{f}) }
+	if err := fetch(broken); !errors.As(err, new(errSource)) {
+		t.Fatal(err)
+	}
+	in.from = "bea/x" // may have another file
+	if err := fetch(broken); err == nil || here != 0 || at != 0 {
+		t.Errorf("someone else's: %v, %d here, from %d", err, here, at)
+	}
+	in.from = "ann/x"
+	if err := fetch(body("o worl")); err != nil || here != 4 || at != 4 {
+		t.Errorf("the rest: %v, %d here, from %d", err, here, at)
+	}
+	if b, _ := os.ReadFile(filepath.Join(in.dir, "a.m4b")); string(b) != "hello worl" {
+		t.Errorf("got %q", b)
+	}
+	os.Remove(filepath.Join(in.dir, "a.m4b"))
+	os.WriteFile(filepath.Join(in.dir, "writing"), []byte("something else"), 0o600) // as after a power cut
+	busy, _ := os.Open(filepath.Join(in.dir, "writing"))                            // Windows can't remove it now
+	defer busy.Close()
+	go func() { time.Sleep(200 * time.Millisecond); busy.Close() }()
+	if err := fetch(body("hello worl")); err != nil || at != 0 {
+		t.Errorf("after a power cut: %v, from %d", err, at)
+	}
+	if b, _ := os.ReadFile(filepath.Join(in.dir, "a.m4b")); string(b) != "hello worl" {
+		t.Errorf("after a power cut: %q", b)
 	}
 }

@@ -64,5 +64,6 @@ Put options before the command. For example, run `shelfcat --port 13400 up`.
 | `state.json` | Your keys, API key, friends, logins, settings, and unfinished transfers |
 | `friends.json` | How much you've sent each friend, and when they were last online |
 | `listening.json` | Saved places, bookmarks, and listening statistics |
+| `incoming` | Books on their way to your Audiobookshelf server. Shelfcat empties this folder by itself |
 | `tailscale` | A folder with the keys for Shelfcat's machine on your Tailscale network, if you connected it |
 | `control.json` | How `shelfcat` commands reach the running copy |

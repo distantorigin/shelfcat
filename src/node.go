@@ -245,6 +245,12 @@ func (n *Node) Close() {
 	}
 	n.saveContacts()
 	n.lib.Set(nil)
+	for _, t := range n.Transfers() { // they keep what has arrived
+		select {
+		case <-t.over:
+		case <-time.After(3 * time.Second):
+		}
+	}
 	n.mu.Lock()
 	remotes := n.remotes
 	n.remotes = map[string]*remote{}

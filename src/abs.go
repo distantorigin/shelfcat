@@ -12,7 +12,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -92,7 +94,20 @@ var absClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+// uploadClient waits longer for a reply, because Audiobookshelf may have to copy
+// everything to another disk first.
+var uploadClient = func() *http.Client {
+	c, t := *absClient, absClient.Transport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = time.Hour
+	c.Transport = t
+	return &c
+}()
+
 func (s *Server) do(ctx context.Context, method, path string, header http.Header, body io.Reader) (*http.Response, error) {
+	return s.doWith(absClient, ctx, method, path, header, body)
+}
+
+func (s *Server) doWith(c *http.Client, ctx context.Context, method, path string, header http.Header, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(s.URL, "/")+path, body)
 	if err != nil {
 		return nil, err
@@ -101,7 +116,7 @@ func (s *Server) do(ctx context.Context, method, path string, header http.Header
 		req.Header = header
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Key)
-	return absClient.Do(req)
+	return c.Do(req)
 }
 
 func (s *Server) getJSON(ctx context.Context, path string, v any) error {
@@ -547,17 +562,38 @@ func (s *Server) destination(ctx context.Context, podcast bool) (library, folder
 	return libs[i].ID, libs[i].Folders[0].ID, nil
 }
 
-// Add uploads a book. open is called for each file in turn.
-func (l *Library) Add(ctx context.Context, b Book, files []BookFile, open func(BookFile) io.ReadCloser) error {
+// arriving is where a book goes until all of it is here.
+type arriving struct {
+	dir  string                                   // for this book only
+	from string                                   // the source
+	open func(f BookFile, at int64) io.ReadCloser // starts fetching a file, from at
+	got  func(here, total int64)                  // hears how many bytes we already had
+}
+
+// Add uploads a book. It waits until all of the files are here: Audiobookshelf
+// allows five minutes for an upload, and if a file pauses for one minute, it
+// saves the book without it. Files that are complete stay in in.dir, so that
+// trying again doesn't fetch them again.
+func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving) error {
 	l.mu.Lock()
 	srv := l.srv
 	l.mu.Unlock()
 	if srv == nil {
 		return errNoLibrary
 	}
+	files = uploadNames(files)
 	library, folder, err := srv.destination(ctx, b.Podcast)
 	if err != nil {
 		return err
+	}
+
+	err = in.fetch(files)
+	var fromFriend errSource
+	if errors.As(err, &fromFriend) {
+		return fromFriend
+	}
+	if err != nil {
+		return fmt.Errorf("couldn't save this on the way to your Audiobookshelf: %w", err)
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -575,14 +611,16 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, open func(B
 					return err
 				}
 			}
-			buf := make([]byte, 256<<10)
 			for i, f := range files {
 				part, err := mw.CreateFormFile(fmt.Sprint(i), f.Name)
 				if err != nil {
 					return err
 				}
-				src := open(f)
-				err = copyFrom(part, src, buf)
+				src, err := os.Open(filepath.Join(in.dir, f.Name))
+				if err != nil {
+					return err
+				}
+				_, err = io.Copy(part, src)
 				src.Close()
 				if err != nil {
 					return err
@@ -593,21 +631,18 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, open func(B
 		pw.CloseWithError(err)
 		sent <- err
 	}()
-	res, err := srv.do(ctx, "POST", "/api/upload", http.Header{"Content-Type": {mw.FormDataContentType()}}, pr)
+	res, err := srv.doWith(uploadClient, ctx, "POST", "/api/upload", http.Header{"Content-Type": {mw.FormDataContentType()}}, pr)
 	pr.Close() // unblocks the sender if Audiobookshelf answered early
-	var fromFriend errSource
-	if serr := <-sent; errors.As(serr, &fromFriend) {
-		if err == nil {
-			res.Body.Close()
-		}
-		return fromFriend
-	}
+	serr := <-sent
 	if err != nil {
 		return fmt.Errorf("couldn't send this to your Audiobookshelf: %w", err)
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusOK:
+		if serr != nil {
+			return fmt.Errorf("your Audiobookshelf may have saved only part of this: %w", serr)
+		}
 		// Audiobookshelf takes a moment to notice new files, or longer when
 		// it's busy.
 		l.Stale(15 * time.Second)
@@ -617,9 +652,93 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, open func(B
 		return errors.New("your Audiobookshelf API key's user isn't allowed to upload")
 	case http.StatusConflict:
 		return errors.New("your Audiobookshelf already has files for this book")
+	case http.StatusRequestTimeout:
+		return errors.New("sending this to your Audiobookshelf took longer than the five minutes it allows")
 	default:
 		return fmt.Errorf("your Audiobookshelf refused the upload (%s)", res.Status)
 	}
+}
+
+// uploadNames changes names that Audiobookshelf would change. It takes names to
+// be the same if they only differ in spaces or in how accents are written.
+func uploadNames(files []BookFile) []BookFile {
+	files = slices.Clone(files)
+	for i := range files {
+		files[i].Name = strings.Join(strings.Fields(norm.NFC.String(files[i].Name)), " ")
+	}
+	return cleanFiles(files)
+}
+
+// partly is where part of a file is kept. The name says exactly which file it's
+// from, so that two different ones are never joined.
+func (in *arriving) partly(f BookFile) string {
+	return filepath.Join(in.dir, fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%s\n%s\n%d", in.from, f.ID, f.Size))))
+}
+
+// fetch saves files under their names, except those that are there already.
+func (in *arriving) fetch(files []BookFile) error {
+	if err := os.MkdirAll(in.dir, 0o700); err != nil {
+		return err
+	}
+	var here, total int64
+	var missing []BookFile
+	for _, f := range files {
+		total += f.Size
+		if st, err := os.Stat(filepath.Join(in.dir, f.Name)); err == nil && st.Size() == f.Size {
+			here += f.Size
+			continue
+		}
+		missing = append(missing, f)
+		if st, err := os.Stat(in.partly(f)); err == nil && st.Size() <= f.Size {
+			here += st.Size()
+		}
+	}
+	in.got(here, total)
+	buf := make([]byte, 256<<10)
+	for _, f := range missing {
+		if err := in.fetchOne(f, buf); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (in *arriving) fetchOne(f BookFile, buf []byte) error {
+	// If the computer loses power, what's in here can't be trusted.
+	writing := filepath.Join(in.dir, "writing")
+	os.Remove(writing)
+	var at int64
+	if st, err := os.Stat(in.partly(f)); err == nil && st.Size() <= f.Size && move(in.partly(f), writing) == nil {
+		at = st.Size()
+	}
+	dst, err := os.OpenFile(writing, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	err = dst.Truncate(at) // Windows may not have let us remove an old one
+	if err == nil {
+		_, err = dst.Seek(at, io.SeekStart)
+	}
+	if err != nil {
+		dst.Close()
+		return err
+	}
+	src := in.open(f, at)
+	err = copyFrom(dst, src, buf)
+	src.Close()
+	if werr := cmp.Or(dst.Sync(), dst.Close()); werr != nil {
+		dst.Close()
+		return werr
+	}
+	if err != nil {
+		move(writing, in.partly(f)) // if this fails, it starts over
+		return err
+	}
+	return move(writing, filepath.Join(in.dir, f.Name))
+}
+
+func move(from, to string) error {
+	return insist(func() error { return os.Rename(from, to) })
 }
 
 // copyFrom copies src to dst, marking errors that came from src.

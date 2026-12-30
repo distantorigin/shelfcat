@@ -60,6 +60,11 @@ func newDir(t testing.TB, reg *tailcfg.DERPRegion) string {
 
 // ---- A pretend Audiobookshelf ----
 
+// into is where a book arrives in tests of Library.Add.
+func into(dir string, open func(BookFile) io.ReadCloser) arriving {
+	return arriving{dir, "ann/x", func(f BookFile, _ int64) io.ReadCloser { return open(f) }, func(int64, int64) {}}
+}
+
 type fakeBook struct {
 	id, title, author, narrator string
 	files                       map[string][]byte // by relative path

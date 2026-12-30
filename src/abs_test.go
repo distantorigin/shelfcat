@@ -153,7 +153,7 @@ func TestUploadErrors(t *testing.T) {
 	l.Set(&Server{URL: abs.URL, Key: fakeKey, BookTo: "lib2"})
 	defer l.Set(nil)
 	add := func(b Book, body io.Reader) error {
-		return l.Add(context.Background(), b, []BookFile{{ID: "1", Name: "a.mp3", Size: 5}}, func(BookFile) io.ReadCloser { return io.NopCloser(body) })
+		return l.Add(context.Background(), b, []BookFile{{ID: "1", Name: "a.mp3", Size: 5}}, into(t.TempDir(), func(BookFile) io.ReadCloser { return io.NopCloser(body) }))
 	}
 	if err := add(Book{Title: "T"}, strings.NewReader("hello")); err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestUploadErrors(t *testing.T) {
 	if u[0].fields["library"] != "lib2" || u[0].fields["folder"] != "fold2" || u[1].fields["library"] != "pods" {
 		t.Errorf("went to the wrong libraries: %v, %v", u[0].fields, u[1].fields)
 	}
-	for code, want := range map[int]string{403: "allowed to upload", 409: "already has files", 500: "refused"} {
+	for code, want := range map[int]string{403: "allowed to upload", 408: "five minutes", 409: "already has files", 500: "refused"} {
 		abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
 			if r.URL.Path != "/api/upload" {
 				return false
@@ -173,7 +173,7 @@ func TestUploadErrors(t *testing.T) {
 			w.WriteHeader(code) // without reading the body
 			return true
 		})
-		if err := add(Book{Title: "T"}, io.LimitReader(zeros{}, 20<<20)); err == nil || !strings.Contains(err.Error(), want) {
+		if err := add(Book{Title: "U"}, io.LimitReader(zeros{}, 20<<20)); err == nil || !strings.Contains(err.Error(), want) {
 			// A server that answers early may also just drop the connection.
 			if err == nil || !strings.Contains(err.Error(), "couldn't send") {
 				t.Errorf("%d: %v", code, err)
@@ -181,7 +181,7 @@ func TestUploadErrors(t *testing.T) {
 		}
 	}
 	abs.intercept(nil)
-	if _, ok := add(Book{Title: "T"}, io.MultiReader(strings.NewReader("he"), brokenReader{})).(errSource); !ok {
+	if _, ok := add(Book{Title: "V"}, io.MultiReader(strings.NewReader("he"), brokenReader{})).(errSource); !ok {
 		t.Error("a failure on the friend's side wasn't recognized as one")
 	}
 	if len(abs.uploaded()) != 2 {

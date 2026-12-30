@@ -9,6 +9,7 @@ If your terminal can't find `shelfcat`, [use its full path](reference.md#command
 | Shelfcat can't reach your server | Enter an address that works [from the computer running Shelfcat](../README.md#find-the-address-to-enter). In Docker, `localhost` is the container, so use `host.docker.internal` or the server's own address. Check that the firewall on Audiobookshelf's computer allows its port |
 | New books don't show up in searches | Wait five minutes. Then check in Audiobookshelf that the API key's user can see them |
 | You can't add books to your library | In Audiobookshelf, give the API key's user permission to upload |
+| Sending a book takes longer than five minutes | Audiobookshelf stops an upload after that long. Run Shelfcat on the same network as Audiobookshelf |
 
 ## Connecting to friends
 

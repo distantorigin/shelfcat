@@ -170,6 +170,8 @@ On the **Friends** page, select **Remove** in your friend's row, then confirm. T
 
 You can follow added books under **Transfers**, which updates by itself. If your friend goes offline or you restart Shelfcat, it tries again by itself. If a transfer fails, select **Try again**.
 
+Shelfcat keeps each book on its own computer until all of it has arrived, and then sends it to Audiobookshelf. The disk that holds [Shelfcat's files](docs/reference.md#files) needs enough free space for that. Shelfcat fetches two books at a time, and keeps what has arrived of any that are waiting to carry on.
+
 To add books without having to ask, go to **Settings** and select the **Audiobookshelf** tab. Under **Automatically add to library after a user listens for**, choose a time. The time is counted for each person and book, and adds up over several days. It works on the page and in apps, whether you stream or play a downloaded copy. Shelfcat only does this once for each person, so a book you delete later doesn't come back. Podcasts aren't included, because adding one copies every episode.
 
 If you have several book or podcast libraries, use **Add books to** and **Add podcasts to** on the same tab to choose where added ones go.
