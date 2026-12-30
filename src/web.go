@@ -733,6 +733,8 @@ func bookFromForm(r *http.Request) Book {
 	f := r.PostFormValue
 	b := Book{Title: f("title"), Author: f("author"), Narrator: f("narrator"), Series: f("series"), Podcast: f("podcast") != ""}
 	b.Episodes, _ = strconv.Atoi(f("episodes"))
+	b.Seconds, _ = strconv.ParseFloat(f("seconds"), 64)
+	b.Ebook = f("ebook")
 	b.tidy()
 	return b
 }
@@ -775,7 +777,7 @@ func (s *web) transfersPage(w http.ResponseWriter, problem string) {
 
 // download sends a book to the browser: as is if it's one file, else zipped.
 func (s *web) download(w http.ResponseWriter, r *http.Request) {
-	src, err := s.n.open(r.Context(), r.PostForm["source"])
+	src, err := s.n.open(r.Context(), bookFromForm(r), r.PostForm["source"])
 	if err != nil {
 		s.transfersPage(w, err.Error())
 		return

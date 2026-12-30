@@ -134,13 +134,13 @@ func TestBooksFromFarAway(t *testing.T) {
 	waitOnline(t, bea, "ann")
 	waitOnline(t, bea, "cat")
 	src := it.sources
-	if _, err := me.open(t.Context(), src); err != nil {
+	if _, err := me.open(t.Context(), Book{}, src); err != nil {
 		t.Errorf("after a restart: %v", err)
 	}
 
 	// Dan changing their mind works at once, and circles don't keep the title.
 	setWide(t, false, dan)
-	if s, err := me.open(t.Context(), src); err == nil {
+	if s, err := me.open(t.Context(), Book{}, src); err == nil {
 		t.Errorf("still open after dan stopped sharing: %v", s)
 	}
 	settle("dan stopped", "Cat Book")

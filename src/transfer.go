@@ -26,14 +26,17 @@ type source struct {
 
 var errUnavailable = errors.New("nobody who has this can be reached right now")
 
-// open finds the first source that is reachable, trying friends who seem to
-// be online first.
-func (n *Node) open(ctx context.Context, sources []string) (*source, error) {
+// open finds the first source of b that is reachable, trying friends who seem to
+// be online first. The ebook and the audiobook can both be sources of one book.
+func (n *Node) open(ctx context.Context, b Book, sources []string) (*source, error) {
 	for _, s := range n.byAvailability(sources) {
 		name, id, _ := strings.Cut(s, "/")
 		tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		d, err := n.detailsFrom(tctx, name, id)
 		cancel()
+		if err == nil && b.Seconds > 0 && !slices.ContainsFunc(d.Files, func(f BookFile) bool { return audioTypes[fileType(f.Name)] != "" }) {
+			err = errors.New("no audio")
+		}
 		if err == nil && len(d.Files) > 0 {
 			return &source{n, name, id, d.Files}, nil
 		}
@@ -444,10 +447,10 @@ func (n *Node) run(t *Transfer) {
 
 // attempt copies the book once, from whoever has it.
 func (n *Node) attempt(t *Transfer) error {
-	src, err := n.open(t.ctx, t.Sources)
+	src, err := n.open(t.ctx, t.Book, t.Sources)
 	if err != nil {
 		// Someone else may have it, or the same friend under a new handle.
-		if src, err = n.open(t.ctx, n.findAgain(t.ctx, t.Book)); err != nil {
+		if src, err = n.open(t.ctx, t.Book, n.findAgain(t.ctx, t.Book)); err != nil {
 			return err
 		}
 	}

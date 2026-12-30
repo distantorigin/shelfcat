@@ -126,7 +126,7 @@ func TestTransferResumesAfterFriendRestarts(t *testing.T) {
 	share(t, alice, abs)
 	pair(t, alice, me, "alice", "me")
 
-	src, err := me.open(context.Background(), sourcesOf(t, me, "book"))
+	src, err := me.open(context.Background(), Book{}, sourcesOf(t, me, "book"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestRemoveCutsOffDownloads(t *testing.T) {
 	b, _ := start(t, newDir(t, reg))
 	share(t, a, newFakeABS(t, fakeBook{"b", "Book", "", "", map[string][]byte{"b.mp3": randomBytes(64 << 20)}, 0}))
 	pair(t, a, b, "alice", "bob")
-	src, err := b.open(context.Background(), sourcesOf(t, b, "book"))
+	src, err := b.open(context.Background(), Book{}, sourcesOf(t, b, "book"))
 	if err != nil {
 		t.Fatal(err)
 	}

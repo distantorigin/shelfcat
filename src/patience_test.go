@@ -318,7 +318,7 @@ func TestHubWithSlowLibrary(t *testing.T) {
 	hub.handles.mu.Unlock()
 	ctx, cancel := context.WithTimeout(t.Context(), 18*time.Second)
 	defer cancel()
-	if _, err := me.open(ctx, it.sources); err != nil {
+	if _, err := me.open(ctx, it.Book, it.sources); err != nil {
 		t.Errorf("opening it: %v", err)
 	}
 }

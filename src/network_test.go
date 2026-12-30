@@ -95,7 +95,7 @@ func TestFriendsOfFriends(t *testing.T) {
 		t.Error("handles show whether a book was passed along")
 	}
 	get := func() ([]byte, error) {
-		s, err := me.open(context.Background(), src)
+		s, err := me.open(context.Background(), Book{}, src)
 		if err != nil {
 			return nil, err
 		}
@@ -302,7 +302,7 @@ func TestFlakyConnection(t *testing.T) {
 	})
 	share(t, alice, abs)
 	pair(t, alice, me, "alice", "me")
-	s, err := me.open(context.Background(), sourcesOf(t, me, "book"))
+	s, err := me.open(context.Background(), Book{}, sourcesOf(t, me, "book"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestHostileFriend(t *testing.T) {
 		t.Errorf("many: %d of %d", len(r.Results), r.Total())
 	}
 	mode.Store("lies")
-	s, err := me.open(context.Background(), []string{"evil/x"})
+	s, err := me.open(context.Background(), Book{}, []string{"evil/x"})
 	if err != nil || len(s.files) != 1 || strings.ContainsAny(s.files[0].Name, `/\`) {
 		t.Fatalf("files: %+v, %v", s, err)
 	}
@@ -640,7 +640,7 @@ func BenchmarkDownload(b *testing.B) {
 	pair(b, middle, me, "middle", "me")
 	pair(b, middle, far, "middle", "far")
 	for _, title := range []string{"Near", "Far"} {
-		s, err := me.open(context.Background(), sourcesOf(b, me, title))
+		s, err := me.open(context.Background(), Book{}, sourcesOf(b, me, title))
 		if err != nil {
 			b.Fatal(err)
 		}

@@ -54,7 +54,7 @@ func TestDirect(t *testing.T) {
 	if steps, ok := me.catalog.stepsTo(src[0]); !ok || steps != 2 {
 		t.Fatalf("steps: %d, %v", steps, ok)
 	}
-	book, err := me.open(t.Context(), src)
+	book, err := me.open(t.Context(), Book{}, src)
 	if err != nil {
 		t.Fatal(err)
 	}

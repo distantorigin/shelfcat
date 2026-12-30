@@ -60,7 +60,7 @@ func TestClosedStacks(t *testing.T) {
 		if len(res) != 1 || res[0].Title != "Emma 27" {
 			t.Fatalf("looking for one: %+v", res)
 		}
-		src, err := n.open(t.Context(), res[0].Sources)
+		src, err := n.open(t.Context(), res[0].Book, res[0].Sources)
 		if err != nil || len(src.files) != 1 {
 			t.Errorf("opening it: %v", err)
 		}
