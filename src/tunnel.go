@@ -26,6 +26,8 @@ type remote struct {
 	key  key.NodePrivate
 	logf logger.Logf
 	from *contact // the friend, or nil if they aren't one
+	// lookUp, if set, checks the relay in addr before we connect to it.
+	lookUp func(context.Context, tailcat.Addr) (tailcat.Addr, error)
 
 	mu     sync.Mutex // held while checking, so concurrent requests check once
 	sess   *session
@@ -91,7 +93,14 @@ func (r *remote) session(ctx context.Context) (*session, error) {
 		r.sess = nil
 	}
 	if r.sess == nil {
-		r.sess = newSession(r.addr, r.key, r.logf)
+		addr := r.addr
+		if r.lookUp != nil {
+			var err error
+			if addr, err = r.lookUp(ctx, addr); err != nil {
+				return nil, err
+			}
+		}
+		r.sess = newSession(addr, r.key, r.logf)
 		r.sess.from = r.from
 	}
 	return r.sess, nil

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -227,6 +228,24 @@ func (n *Node) checkRelay(ctx context.Context, addr tailcat.Addr) (tailcat.Addr,
 	}
 	ci.Region[0] = now
 	return ci.Addr(), nil
+}
+
+// friendsRelay does the same for a friend's address. Friends may use any relay,
+// unless we hide our IP address: they could run one to find it out.
+func (n *Node) friendsRelay(ctx context.Context, addr tailcat.Addr) (tailcat.Addr, error) {
+	hide := n.state().HideIP
+	if ci, err := tailcat.ParseAddr(addr); err == nil && !hide && slices.ContainsFunc(ci.Region[0].Nodes, func(x *tailcfg.DERPNode) bool { return x.InsecureForTests }) {
+		return addr, nil
+	}
+	if hide {
+		return n.checkRelay(ctx, addr)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second) // the address we have most likely works
+	defer cancel()
+	if now, err := n.checkRelay(ctx, addr); err == nil {
+		return now, nil
+	}
+	return addr, nil
 }
 
 // listedRelay finds a relay in the public list by its name, and returns it with

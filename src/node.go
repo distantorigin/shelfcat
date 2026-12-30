@@ -397,6 +397,7 @@ func (n *Node) Join(ctx context.Context, linkText, name string) error {
 
 func (n *Node) pairOnce(ctx context.Context, l link, body []byte, out *pairResponse) (retry bool, _ error) {
 	r := newRemote(l.Addr, l.Key, n.logf)
+	r.lookUp = n.friendsRelay
 	defer r.close()
 	req, err := http.NewRequestWithContext(ctx, "POST", "http://shelfcat"+pairPath, bytes.NewReader(body))
 	if err != nil {
@@ -571,7 +572,7 @@ func (n *Node) remote(name string) *remote {
 	for _, f := range n.st.Friends {
 		if f.Name == name {
 			r := newRemote(f.Addr, f.Mine, n.logf)
-			r.from = n.contactOf(f.Theirs)
+			r.from, r.lookUp = n.contactOf(f.Theirs), n.friendsRelay
 			n.remotes[name] = r
 			return r
 		}

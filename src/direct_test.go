@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tailscale/tailcat"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )
@@ -231,6 +233,49 @@ func TestStrangersRelay(t *testing.T) {
 	old.Nodes[0].HostName = "router.local"
 	if now := listedRelay(old, public); now != nil {
 		t.Errorf("found %+v", now)
+	}
+}
+
+// Someone who hides their IP address must not connect to a server that a
+// friend made up, as that friend would then see it.
+func TestHiddenFromFriendsRelay(t *testing.T) {
+	t.Parallel()
+	reg := testRelay(t)
+	a, _ := start(t, newDir(t, reg))
+	if err := a.SetReach(Reach{SeeWide: true, HideIP: true}); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	connected := make(chan struct{})
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			c.Close()
+			close(connected)
+		}
+	}()
+	ci, err := tailcat.ParseAddr(a.srv.TailcatAddr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci.ServerPublic.NodePublic = key.NewNode().Public()
+	ci.Region = []*tailcfg.DERPRegion{{RegionID: 1, Nodes: []*tailcfg.DERPNode{{HostName: "spy.example", IPv4: "127.0.0.1", IPv6: "none", DERPPort: ln.Addr().(*net.TCPAddr).Port}}}}
+	if err := a.update(func(st *State) error {
+		st.Friends = append(st.Friends, &Friend{Name: "spy", Theirs: key.NewNode().Public(), Mine: key.NewNode(), Addr: ci.Addr()})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if a.Online(t.Context(), "spy") {
+		t.Error("spy is online")
+	}
+	select {
+	case <-connected:
+		t.Error("connected to a friend's own relay")
+	default:
 	}
 }
 

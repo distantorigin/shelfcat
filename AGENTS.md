@@ -114,7 +114,7 @@ These protect people's privacy, security or data. Don't loosen one unless the us
 - **The same books must always give the same list** (`listFor`). Lists go round in circles of friends, and would otherwise never stop changing.
 - **Direct connections need both ends to agree,** as they show each other's IP address. `Direct` is off by default, and `State.direct` also checks `HideIP`. Don't start a connection, or answer an introduction, without checking it.
 - **Never give a stranger our usual address or key.** Friends all know it, so it would say who we are. Guests get a server with a new identity, and links use a new key.
-- **Check the relay in a stranger's address** (`checkRelay`). It could otherwise make us connect to devices on the user's network.
+- **Check the relay in a stranger's address** (`checkRelay`). It could otherwise make us connect to devices on the user's network. While `HideIP` is on, check friends' relays too (`friendsRelay`), because they could run one to see who connects.
 - **Only contact GitHub for new versions,** when starting, once a day, and an hour after a failure, and never if `NoUpdates` is set. Don't send it anything about the user, including which version they have. Shelfcat must not download or install updates by itself.
 - **Keep error details to ourselves.** Friends get general messages; details go to `logf`.
 
