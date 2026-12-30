@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -70,6 +71,75 @@ func TestUploadStartsWhenAllIsHere(t *testing.T) {
 	}
 	if left, err := os.ReadDir(me.incoming()); err != nil || len(left) > 0 {
 		t.Errorf("left behind: %v %v", left, err)
+	}
+}
+
+func TestWhereBooksGo(t *testing.T) {
+	t.Parallel()
+	abs := newFakeABS(t,
+		fakeBook{"e", "Emma", "Austen", "Ann", oneFile([]byte("x")), 0},
+		fakeBook{"p", "Persuasion", "Austen", "", oneFile([]byte("x")), 0},
+		fakeBook{"pod", "Pod", "Host", "", map[string][]byte{"1.mp3": []byte("x"), "cover.jpg": []byte("x")}, 1},
+		fakeBook{"text", "Middlemarch", "Eliot", "", map[string][]byte{"m.epub": []byte("x")}, 0},
+		fakeBook{"tags", "Tag Pod", "Tag Host", "", map[string][]byte{"Ep 1.mp3": []byte("x")}, 1})
+	abs.folders = []string{"Austen/Emma", "Austen/Persuasion", "Herbert/Dune", "Pod", "Eliot/Middlemarch", "Tag Pod"}
+	abs.tweak = func(id string, item, media, _ map[string]any) {
+		switch id {
+		case "text":
+			media["duration"], media["ebookFormat"] = 0, "epub"
+		case "tags": // named after its files, in a folder named after what the friend has
+			item["relPath"], media["metadata"] = "Tag Pod", map[string]any{"title": "Other", "authorName": "Someone"}
+		}
+	}
+	var l Library
+	l.Set(&Server{URL: abs.URL, Key: fakeKey})
+	defer l.Set(nil)
+	opened := 0
+	add := func(b Book, names ...string) (string, error) {
+		var files []BookFile
+		for i, n := range names {
+			files = append(files, BookFile{ID: fmt.Sprint(i), Name: n, Size: 1})
+		}
+		before := len(abs.uploaded())
+		err := l.Add(context.Background(), b, files, into(t.TempDir(), func(BookFile) io.ReadCloser { opened++; return io.NopCloser(strings.NewReader("y")) }))
+		u := abs.uploaded()
+		if len(u) == before {
+			return "", err
+		}
+		f, names := u[len(u)-1].fields, []string{}
+		for n := range u[len(u)-1].files {
+			names = append(names, n)
+		}
+		slices.Sort(names)
+		return f["library"] + ":" + f["author"] + "/" + f["series"] + "/" + f["title"] + " " + strings.Join(names, ","), err
+	}
+	for _, tc := range []struct {
+		b     Book
+		files []string
+		want  string
+		err   string
+	}{
+		{Book{Title: "Emma", Author: "Austen", Narrator: "Bo"}, []string{"1.mp3"}, "lib:Austen//Emma {Bo} 1.mp3", ""},
+		{Book{Title: "Emma", Author: "Austen"}, []string{"1.mp3"}, "", "already has a folder"},
+		{Book{Title: "Persuasion", Author: "Austen", Narrator: "Bo"}, []string{"1.mp3"}, "", "already has a folder"},
+		{Book{Title: "Dune Messiah", Author: "Herbert", Series: "Dune #2"}, []string{"1.mp3"}, "lib:Herbert//Dune Messiah 1.mp3", ""},
+		{Book{Title: "Alone", Series: "Set #1"}, []string{"1.mp3"}, "lib://Alone 1.mp3", ""},
+		{Book{Title: "It", Author: "King"}, []string{"a  1.mp3", "a 1.mp3"}, "lib:King//It a 1 (2).mp3,a 1.mp3", ""},
+		{Book{Title: "Pod", Author: "Host", Podcast: true, Episodes: 2}, []string{"1.mp3", "2.mp3", "cover.jpg"}, "pods://Pod 2.mp3", ""},
+		{Book{Title: "Pod", Author: "Host", Podcast: true, Episodes: 3}, []string{"1.mp3", "folder.jpg"}, "", "all of these episodes"},
+		{Book{Title: "Middlemarch", Author: "Eliot", Narrator: "Bo", Seconds: 60}, []string{"1.mp3"}, "lib:Eliot//Middlemarch {Bo} 1.mp3", ""},
+		{Book{Title: "Middlemarch", Author: "Eliot", Seconds: 60}, []string{"1.mp3"}, "", "already has a folder"}, // may be the one we just added
+		{Book{Title: "Tag Pod", Author: "Host", Podcast: true, Episodes: 2}, []string{"Ep  1.mp3", "Ep 2.mp3"}, "pods://Tag Pod Ep 2.mp3", ""},
+		{Book{Title: "Tag Pod", Author: "Host", Podcast: true, Episodes: 2}, []string{"Else.mp3"}, "", "already has a folder"},
+	} {
+		opened = 0
+		got, err := add(tc.b, tc.files...)
+		if got != tc.want || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
+			t.Errorf("%s by %q: %q, %v", tc.b.Title, tc.b.Narrator, got, err)
+		}
+		if tc.err != "" && opened > 0 {
+			t.Errorf("%s was copied for nothing", tc.b.Title)
+		}
 	}
 }
 
@@ -338,5 +408,43 @@ func TestSavedWithoutAnAnswer(t *testing.T) {
 	})
 	if tr.Status() != "Added to your library" || uploads.Load() != 1 {
 		t.Errorf("%s, after %d uploads", tr.Status(), uploads.Load())
+	}
+}
+
+func TestEpisodesNeedPermission(t *testing.T) {
+	t.Parallel()
+	abs := newFakeABS(t, fakeBook{"pod", "Pod", "Host", "", map[string][]byte{"1.mp3": []byte("x")}, 1})
+	var may, conflict atomic.Bool
+	conflict.Store(true)
+	abs.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.URL.Path == "/api/me":
+			fmt.Fprintf(w, `{"permissions":{"update":%v}}`, may.Load())
+		case r.URL.Path == "/api/upload" && conflict.Load():
+			io.Copy(io.Discard, r.Body)
+			w.WriteHeader(409)
+		default:
+			return false
+		}
+		return true
+	})
+	var l Library
+	l.Set(&Server{URL: abs.URL, Key: fakeKey})
+	defer l.Set(nil)
+	dir, opened := t.TempDir(), 0
+	add := func() error {
+		return l.Add(context.Background(), Book{Title: "Pod", Author: "Host", Podcast: true, Episodes: 2}, []BookFile{{ID: "1", Name: "1.mp3", Size: 1}, {ID: "2", Name: "2.mp3", Size: 1}},
+			into(dir, func(BookFile) io.ReadCloser { opened++; return io.NopCloser(strings.NewReader("y")) }))
+	}
+	if err := add(); err == nil || !strings.Contains(err.Error(), "permission to update") || opened > 0 {
+		t.Errorf("without permission: %v, fetched %d", err, opened)
+	}
+	may.Store(true)
+	if err := add(); err == nil || errors.Is(err, errSaving) {
+		t.Errorf("a file is in the way: %v", err)
+	}
+	// This time, it may be there because we sent it.
+	if err := add(); !errors.Is(err, errSaving) {
+		t.Errorf("sent before: %v", err)
 	}
 }

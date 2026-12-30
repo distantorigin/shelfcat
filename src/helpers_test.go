@@ -153,7 +153,11 @@ func newFakeABS(t testing.TB, books ...fakeBook) *fakeABS {
 				tracks = append(tracks, audio)
 			}
 		}
-		reply(w, m{"libraryFiles": out, "media": m{"tracks": tracks, "episodes": episodes,
+		lib, folder := "lib", "fold"
+		if b.episodes > 0 {
+			lib, folder = "pods", "podfold"
+		}
+		reply(w, m{"libraryId": lib, "folderId": folder, "relPath": b.title, "libraryFiles": out, "media": m{"tracks": tracks, "episodes": episodes,
 			"chapters": []m{{"id": 0, "start": 0, "end": 30, "title": "One"}},
 			"metadata": m{"description": "<p>A <b>book</b></p><script>alert(1)</script>", "publishedYear": "1999", "genres": []string{"Fiction"}}}})
 	})

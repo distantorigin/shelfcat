@@ -186,7 +186,7 @@ Friends can find and download everything that the API key's user can see. To sha
 
 1. In Audiobookshelf, add a user who has access to only those libraries.
 2. Give that user permission to download.
-3. If you want to add friends' books to your library, give the user permission to upload too.
+3. If you want to add friends' books to your library, give the user permission to upload too. To add new episodes to podcasts you have, they also need permission to update.
 4. [Make an API key](#make-an-api-key) for that user.
 5. In Shelfcat, go to **Settings**, paste the new key on the **Audiobookshelf** tab, and select **Connect**. Until you do, Shelfcat keeps using the old key.
 

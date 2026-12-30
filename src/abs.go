@@ -84,6 +84,7 @@ var (
 	errNotFound  = errors.New("not found")
 	errAway      = errors.New("couldn't reach Audiobookshelf") // it may be back soon
 	errSaving    = errors.New("your Audiobookshelf may have saved this, in a folder that it doesn't list yet")
+	errHaveAll   = errors.New("your library already has all of these episodes")
 )
 
 // The key must never follow a redirect to somewhere else.
@@ -720,6 +721,68 @@ func (s *Server) taken(ctx context.Context, folder, dir string) (taken, inside b
 
 var errNoUpload = errors.New("your Audiobookshelf API key's user isn't allowed to upload")
 
+// newEpisodes leaves out the files of a podcast that our copy has already, and
+// says where that copy is. It returns nil if we don't have the podcast.
+func (l *Library) newEpisodes(ctx context.Context, b *Book, files []BookFile) ([]BookFile, *uploadTo, error) {
+	_, idx, err := l.index(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !b.Podcast {
+		return files, nil, nil
+	}
+	i := slices.IndexFunc(idx.books, func(o Book) bool { return itemKey(&o) == itemKey(b) })
+	same := i >= 0
+	if !same {
+		// Audiobookshelf may have named it after the tags in its files.
+		name := folderName(b.Title, 120)
+		i = slices.IndexFunc(idx.books, func(o Book) bool { return o.Podcast && strings.EqualFold(o.folder, name) })
+	}
+	if i < 0 {
+		return files, nil, nil
+	}
+	l.mu.Lock()
+	delete(l.details, idx.books[i].ID) // another transfer may have just added some
+	l.mu.Unlock()
+	srv, d, err := l.Details(ctx, idx.books[i].ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var me struct{ Permissions struct{ Update *bool } }
+	if err := srv.getJSON(ctx, "/api/me", &me); err != nil {
+		return nil, nil, err
+	}
+	if me.Permissions.Update != nil && !*me.Permissions.Update {
+		return nil, nil, errors.New("your Audiobookshelf API key's user needs permission to update, to add episodes to a podcast you have")
+	}
+	var at struct{ LibraryID, FolderID, RelPath string }
+	if err := srv.getJSON(ctx, "/api/items/"+url.PathEscape(idx.books[i].ID), &at); err != nil {
+		return nil, nil, err
+	}
+	if at.RelPath == "" || at.RelPath != folderName(at.RelPath, 120) {
+		return nil, nil, errors.New("Audiobookshelf can't add episodes to this podcast's folder, because of the folder's name")
+	}
+	have := map[string]bool{}
+	for _, f := range uploadNames(d.Files) {
+		have[strings.ToLower(f.Name)] = true
+	}
+	if !same && !slices.ContainsFunc(files, func(f BookFile) bool {
+		return audioTypes[fileType(f.Name)] != "" && have[strings.ToLower(f.Name)]
+	}) {
+		return files, nil, nil // another podcast with the same name
+	}
+	more := false
+	files = slices.DeleteFunc(slices.Clone(files), func(f BookFile) bool {
+		old := have[strings.ToLower(f.Name)]
+		more = more || !old && audioTypes[fileType(f.Name)] != ""
+		return old
+	})
+	if !more {
+		return nil, nil, errHaveAll
+	}
+	return files, &uploadTo{library: at.LibraryID, folder: at.FolderID, title: at.RelPath}, nil
+}
+
 // folderName is how Audiobookshelf would write s as a folder's name, but cut
 // shorter. It may be empty.
 func folderName(s string, limit int) string {
@@ -771,8 +834,9 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 	if srv == nil {
 		return errNoLibrary
 	}
-	files = uploadNames(files)
-	sentTo, _ := in.sentTo()
+	all := uploadNames(files)
+	files = all
+	sentTo, wasSent := in.sentTo()
 	if sentTo != "" {
 		saved, err := l.saved(ctx, srv, &b, sentTo)
 		if errors.Is(err, errSaving) {
@@ -783,11 +847,28 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		}
 	}
 	var to uploadTo
-	where := func() (err error) {
+	var known bool // whether it goes with a podcast we have
+	where := func() error {
+		left, at, err := l.newEpisodes(ctx, &b, all)
+		if err != nil {
+			return err
+		}
+		fetched := map[string]bool{} // the second time
+		for _, f := range files {
+			fetched[f.Name] = true
+		}
+		files = slices.DeleteFunc(slices.Clone(left), func(f BookFile) bool { return !fetched[f.Name] })
+		if known = at != nil; known {
+			to = *at
+			return nil
+		}
 		to, err = l.place(ctx, srv, &b)
 		return err
 	}
 	err := where() // before fetching it for nothing
+	if wasSent && errors.Is(err, errHaveAll) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -840,7 +921,11 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 					return err
 				}
 			}
-			if err := in.setSentTo(to.dir(b.Podcast)); err != nil {
+			dir := to.dir(b.Podcast)
+			if known {
+				dir = ""
+			}
+			if err := in.setSentTo(dir); err != nil {
 				return err
 			}
 			return mw.Close()
@@ -870,8 +955,11 @@ func (l *Library) Add(ctx context.Context, b Book, files []BookFile, in arriving
 		time.AfterFunc(time.Minute, func() { l.Stale(0) })
 		return nil
 	case http.StatusForbidden:
-		return fmt.Errorf("%w here, or Audiobookshelf can't write to the folder", errNoUpload)
+		return fmt.Errorf("%w here, or Audiobookshelf can't write to the folder. Adding to a podcast you have also needs permission to update", errNoUpload)
 	case http.StatusConflict:
+		if wasSent && known {
+			return errSaving // we never heard that it was saved, and it isn't listed yet
+		}
 		return errors.New("your Audiobookshelf already has files for this book")
 	case http.StatusRequestTimeout:
 		return errors.New("sending this to your Audiobookshelf took longer than the five minutes it allows")
@@ -893,7 +981,7 @@ func uploadNames(files []BookFile) []BookFile {
 }
 
 // sentTo says whether all of the book was sent before, but perhaps not saved, and
-// to which folder.
+// to which folder. That's empty for one we already had.
 func (in *arriving) sentTo() (string, bool) {
 	b, err := os.ReadFile(filepath.Join(in.dir, "sent to")) // can't be a file's name, as those have an extension
 	return string(b), err == nil

@@ -28,7 +28,7 @@
 <section id="server">
 <h2>Your Audiobookshelf</h2>
 <p>{{if .HasServer}}Connected.{{else}}Not connected. You can still search and download from friends.{{end}}</p>
-<p>In Audiobookshelf, go to Settings, then API Keys, and make a key. Friends can find and download everything the key's user can see, so pick a user with access to only what you want to share. To add friends' books to your library, that user needs upload permission.</p>
+<p>In Audiobookshelf, go to Settings, then API Keys, and make a key. Friends can find and download everything the key's user can see, so pick a user with access to only what you want to share. To add friends' books to your library, that user needs upload permission. To add new episodes to podcasts you have, they need update permission too.</p>
 <form method="post" action="/settings"><input type="hidden" name="token" value="{{$token}}">
 <label for="url">Address</label><input id="url" name="url" type="url" required value="{{.URL}}" placeholder="http://localhost:13378">
 <label for="key">API key</label>
